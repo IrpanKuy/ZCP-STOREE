@@ -3167,6 +3167,51 @@ textarea {
   color: var(--text-secondary);
 }
 
+.ai-retry-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.ai-retry-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+
+.ai-retry-err-text {
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+  opacity: 0.92;
+}
+
+.ai-retry-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(239, 68, 68, 0.35);
+  flex-wrap: wrap;
+}
+
+.ai-retry-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.ai-stop-btn {
+  flex-shrink: 0;
+}
+
 .ai-msg-attachments {
   display: flex;
   flex-wrap: wrap;

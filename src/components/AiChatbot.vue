@@ -168,16 +168,46 @@
           </div>
         </div>
 
-        <!-- Indikator Loading Gemini -->
-        <div v-if="sending" class="ai-msg-row assistant">
+        <!-- Indikator Loading Gemini (pengiriman awal) -->
+        <div v-if="sending && !retryState.active" class="ai-msg-row assistant">
           <div class="ai-msg-bubble ai-typing-bubble">
             <span class="spinner spinner-sm"></span>
             <span>Gemini sedang menganalisis permintaan...</span>
           </div>
         </div>
 
+        <!-- Status Auto-Retry Setiap 4 Detik saat Error -->
+        <div v-if="retryState.active" class="ai-msg-row assistant">
+          <div class="ai-msg-bubble error ai-retry-bubble">
+            <div class="ai-retry-head">
+              <span class="material-symbols-rounded" style="font-size: 18px;">error_outline</span>
+              <span>Gagal terhubung ke AI (Percobaan ke-{{ retryState.attempt }})</span>
+            </div>
+            <div class="ai-retry-err-text">{{ retryState.lastError }}</div>
+            <div class="ai-retry-footer">
+              <div class="ai-retry-status">
+                <span class="spinner spinner-sm"></span>
+                <span v-if="retryState.retryingNow">
+                  Sedang mencoba kirim ulang (percobaan ke-{{ retryState.attempt }})...
+                </span>
+                <span v-else>
+                  Mencoba ulang otomatis dalam <strong>{{ retryState.countdown }}</strong> detik...
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-danger btn-xs"
+                @click="stopRetry"
+              >
+                <span class="material-symbols-rounded" style="font-size: 15px;">stop_circle</span>
+                <span>Berhenti</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Contoh Perintah Cepat saat baru mulai -->
-        <div v-if="messages.length === 1 && !sending" class="ai-quick-prompts">
+        <div v-if="messages.length === 1 && !sending && !retryState.active" class="ai-quick-prompts">
           <div class="ai-quick-title">Coba perintah cepat:</div>
           <button
             v-for="(qp, idx) in quickPrompts"
@@ -234,7 +264,7 @@
           type="button"
           class="btn btn-secondary btn-icon-sm"
           title="Upload PNG, JPG, atau PDF (bisa juga drag &amp; drop / Ctrl+V)"
-          :disabled="sending"
+          :disabled="sending || retryState.active"
           @click="triggerFilePicker"
         >
           <span class="material-symbols-rounded" style="font-size: 19px;">attach_file</span>
@@ -245,19 +275,29 @@
           class="ai-textarea"
           rows="1"
           placeholder="Ketik perintah atau seret PNG/JPG/PDF ke sini..."
-          :disabled="sending"
+          :disabled="sending || retryState.active"
           @keydown="handleTextareaKeydown"
           @paste="onPaste"
         ></textarea>
         <button
+          v-if="sending || retryState.active"
+          type="button"
+          class="btn btn-danger btn-icon-sm ai-stop-btn"
+          title="Berhenti mengirim"
+          aria-label="Berhenti mengirim"
+          @click="stopRetry"
+        >
+          <span class="material-symbols-rounded" style="font-size: 19px;">stop_circle</span>
+        </button>
+        <button
+          v-else
           type="button"
           class="btn btn-primary btn-icon-sm ai-send-btn"
           title="Kirim ke Gemini"
-          :disabled="sending || (!promptInput.trim() && !pendingAttachments.length)"
+          :disabled="!promptInput.trim() && !pendingAttachments.length"
           @click="sendMessage"
         >
-          <span v-if="sending" class="spinner spinner-sm"></span>
-          <span v-else class="material-symbols-rounded" style="font-size: 19px;">send</span>
+          <span class="material-symbols-rounded" style="font-size: 19px;">send</span>
         </button>
       </div>
     </template>
@@ -519,7 +559,10 @@ var COLLECTION_LABELS = {
   master_kategori_produk: 'Master Kategori Produk',
   master_status_shopee: 'Master Status Pesanan Shopee',
   master_expedisi: 'Master Expedisi',
-  master_asal_pesanan: 'Master Asal Pesanan'
+  master_asal_pesanan: 'Master Asal Pesanan',
+  master_group_sablon: 'Master Group Sablon',
+  master_helper: 'Master Helper',
+  master_tugas_helper: 'Master Tugas Helper'
 };
 
 var OP_LABELS = {
@@ -535,8 +578,14 @@ var FIELD_LABELS = {
   namaProduk: 'Produk',
   namaKategori: 'Kategori Produk',
   namaTemplateSisi: 'Template Sisi',
+  denganSisi: 'Dengan Sisi',
   namaSisi: 'Daftar Sisi',
+  variantGroups: 'Grup Varian',
+  hppDefault: 'HPP Default',
   jumlahProduk: 'Jumlah (pcs)',
+  totalAmount: 'Total Nominal',
+  hargaSatuan: 'Harga Satuan',
+  hppPerPcs: 'HPP per Pcs',
   namaExpedisi: 'Expedisi',
   namaStatusShopee: 'Status Pesanan Shopee',
   namaStatus: 'Nama Status Shopee',
@@ -548,9 +597,15 @@ var FIELD_LABELS = {
   tanggalDeadline: 'Deadline',
   statusSelesai: 'Status Selesai',
   namaSablon: 'Nama Sablon',
+  hanyaCatatSablon: 'Hanya Catat Sablon',
   jumlahPerulangan: 'Perulangan',
   perulanganChecks: 'Checklist Print',
-  pesananItems: 'Pesanan Terhubung'
+  pesananItems: 'Pesanan Terhubung',
+  namaGroup: 'Nama Group',
+  pesananIds: 'Daftar ID Pesanan',
+  namaHelper: 'Nama Helper',
+  namaTugas: 'Nama Tugas Helper',
+  bayaran: 'Bayaran (Rp)'
 };
 
 export default {
@@ -594,6 +649,24 @@ export default {
         return [];
       }
     },
+    groupSablonList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
+    },
+    helperList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
+    },
+    tugasHelperList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
+    },
     pesananList: {
       type: Array,
       default: function () {
@@ -614,6 +687,17 @@ export default {
       activeTab: 'chat',
       promptInput: '',
       sending: false,
+      retryState: {
+        active: false,
+        retryingNow: false,
+        attempt: 0,
+        countdown: 0,
+        lastError: ''
+      },
+      retryTimer: null,
+      retryCountdownTimer: null,
+      activeAbortController: null,
+      chatRequestSeq: 0,
       dragDepth: 0,
       pendingAttachments: [],
       messages: [
@@ -718,7 +802,38 @@ export default {
         }
       });
     },
+    clearRetryTimers: function () {
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+      }
+      if (this.retryCountdownTimer) {
+        clearInterval(this.retryCountdownTimer);
+        this.retryCountdownTimer = null;
+      }
+    },
+    abortActiveRequestSilently: function () {
+      this.chatRequestSeq += 1;
+      if (this.activeAbortController) {
+        try {
+          this.activeAbortController.abort();
+        } catch (e) {
+          // Abaikan error abort
+        }
+        this.activeAbortController = null;
+      }
+      this.clearRetryTimers();
+      this.sending = false;
+      this.retryState = {
+        active: false,
+        retryingNow: false,
+        attempt: 0,
+        countdown: 0,
+        lastError: ''
+      };
+    },
     clearChat: function () {
+      this.abortActiveRequestSilently();
       this.pendingAttachments = [];
       this.pendingProposalCache = {};
       this.messages = [
@@ -851,7 +966,7 @@ export default {
       }
     },
     sendMessage: async function () {
-      if (this.sending) return;
+      if (this.sending || this.retryState.active) return;
       var text = String(this.promptInput || '').trim();
       var attachments = this.pendingAttachments.slice();
       if (!text && !attachments.length) return;
@@ -887,34 +1002,89 @@ export default {
       this.messages.push(userMsg);
       this.promptInput = '';
       this.pendingAttachments = [];
+      this.scrollChatToBottom();
+
+      this.clearRetryTimers();
+      this.chatRequestSeq += 1;
+      var seq = this.chatRequestSeq;
+      this.retryState = {
+        active: false,
+        retryingNow: false,
+        attempt: 0,
+        countdown: 0,
+        lastError: ''
+      };
+
+      await this.attemptSendToGemini(
+        seq,
+        {
+          userText: text,
+          attachments: attachments,
+          history: historySnapshot,
+          promptText: userMsg.text
+        },
+        1
+      );
+    },
+    attemptSendToGemini: async function (seq, reqPayload, attemptNum) {
+      if (seq !== this.chatRequestSeq) return;
+      this.clearRetryTimers();
+
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      this.activeAbortController = controller;
       this.sending = true;
+      if (attemptNum > 1) {
+        this.retryState = {
+          active: true,
+          retryingNow: true,
+          attempt: attemptNum,
+          countdown: 0,
+          lastError: this.retryState.lastError
+        };
+      }
       this.scrollChatToBottom();
 
       try {
         var result = await ZcpAiService.sendToGemini({
           aiConfig: this.aiConfig,
-          userText: text,
-          attachments: attachments,
-          history: historySnapshot,
+          userText: reqPayload.userText,
+          attachments: reqPayload.attachments,
+          history: reqPayload.history,
+          signal: controller ? controller.signal : undefined,
           storeContext: {
             produkList: this.produkList,
             kategoriProdukList: this.kategoriProdukList,
             expedisiList: this.expedisiList,
             asalPesananList: this.asalPesananList,
             statusShopeeList: this.statusShopeeList,
+            groupSablonList: this.groupSablonList,
+            helperList: this.helperList,
+            tugasHelperList: this.tugasHelperList,
             pesananList: this.pesananList,
             sablonList: this.sablonList
           }
         });
 
+        if (seq !== this.chatRequestSeq) return;
+        this.activeAbortController = null;
+        this.clearRetryTimers();
+        this.sending = false;
+        this.retryState = {
+          active: false,
+          retryingNow: false,
+          attempt: 0,
+          countdown: 0,
+          lastError: ''
+        };
+
         var proposalId = null;
         if (result.operations && result.operations.length) {
           proposalId = 'prop_' + Date.now();
           this.pendingProposalCache[proposalId] = {
-            promptText: userMsg.text,
+            promptText: reqPayload.promptText,
             replySummary: result.reply,
             operations: result.operations,
-            attachments: attachments
+            attachments: reqPayload.attachments
           };
         }
 
@@ -933,22 +1103,71 @@ export default {
           this.openConfirmModal(proposalId);
         }
       } catch (err) {
+        this.activeAbortController = null;
+        if (seq !== this.chatRequestSeq || (err && err.name === 'AbortError')) {
+          return;
+        }
+
         var errMsg = (err && err.message) || 'Gagal menghubungi API Gemini.';
+        this.sending = false;
+        this.retryState = {
+          active: true,
+          retryingNow: false,
+          attempt: attemptNum,
+          countdown: 4,
+          lastError: errMsg
+        };
+        this.scrollChatToBottom();
+
+        var self = this;
+        this.retryCountdownTimer = setInterval(function () {
+          if (seq !== self.chatRequestSeq) {
+            self.clearRetryTimers();
+            return;
+          }
+          if (self.retryState.countdown > 1) {
+            self.retryState.countdown -= 1;
+          }
+        }, 1000);
+
+        this.retryTimer = setTimeout(function () {
+          self.clearRetryTimers();
+          if (seq !== self.chatRequestSeq) return;
+          self.attemptSendToGemini(seq, reqPayload, attemptNum + 1);
+        }, 4000);
+      }
+    },
+    stopRetry: function () {
+      var wasRetrying = Boolean(this.retryState && this.retryState.active);
+      var lastAttempt = (this.retryState && this.retryState.attempt) || 0;
+      var lastErr = (this.retryState && this.retryState.lastError) || '';
+      var wasSending = Boolean(this.sending);
+
+      this.abortActiveRequestSilently();
+
+      if (wasRetrying) {
         this.messages.push({
-          id: 'err_' + Date.now(),
+          id: 'stop_' + Date.now(),
           role: 'assistant',
-          text: 'Terjadi kendala: ' + errMsg,
+          text:
+            'Pengiriman ulang dihentikan oleh pengguna (percobaan ke-' +
+            lastAttempt +
+            ').' +
+            (lastErr ? '\nError terakhir: ' + lastErr : ''),
           isError: true,
           attachmentsMeta: [],
           pendingProposalId: null
         });
         this.scrollChatToBottom();
-        this.$emit('notify', {
-          type: 'error',
-          message: errMsg
+      } else if (wasSending) {
+        this.messages.push({
+          id: 'stop_' + Date.now(),
+          role: 'assistant',
+          text: 'Permintaan ke AI dibatalkan oleh pengguna.',
+          attachmentsMeta: [],
+          pendingProposalId: null
         });
-      } finally {
-        this.sending = false;
+        this.scrollChatToBottom();
       }
     },
     openConfirmModal: function (proposalId) {
@@ -1126,6 +1345,9 @@ export default {
         });
       }
     }
+  },
+  beforeUnmount: function () {
+    this.abortActiveRequestSilently();
   }
 };
 </script>

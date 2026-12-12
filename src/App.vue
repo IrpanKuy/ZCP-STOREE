@@ -393,6 +393,9 @@
   :expedisi-list="expedisiList"
   :asal-pesanan-list="asalPesananList"
   :status-shopee-list="statusShopeeList"
+  :group-sablon-list="groupSablonList"
+  :helper-list="helperList"
+  :tugas-helper-list="tugasHelperList"
   :pesanan-list="pesananList"
   :sablon-list="sablonList"
   @notify="addToast"
@@ -972,6 +975,9 @@ export default {
         this.loadMasterExpedisi(true);
         this.loadMasterAsalPesanan(true);
         this.loadMasterStatusShopee(true);
+        this.loadMasterGroupSablon(true);
+        this.loadMasterHelper(true);
+        this.loadMasterTugasHelper(true);
       }
       this.refreshSidebarCounts(true);
       this.onRefreshOrders();
@@ -1715,6 +1721,9 @@ export default {
       this.loadMasterExpedisi(false);
       this.loadMasterAsalPesanan(false);
       this.loadMasterStatusShopee(false);
+      this.loadMasterGroupSablon(false);
+      this.loadMasterHelper(false);
+      this.loadMasterTugasHelper(false);
       if (!this.unsubPesanan) {
         this.pesananLimit = 80;
         this.subscribePesananList({});
