@@ -371,7 +371,7 @@
       <div class="card-header-simple">
         <div>
           <h2>Ambil Pesanan Otomatis (<code>code.gs</code>)</h2>
-          <p>Aktifkan atau nonaktifkan trigger otomatis di Google Apps Script agar pesanan ditarik tiap 5 menit (24/7).</p>
+          <p>Aktifkan atau nonaktifkan trigger otomatis di Google Apps Script agar pesanan ditarik tiap 15 menit (24/7).</p>
         </div>
         <span
           class="status-badge"
@@ -385,7 +385,7 @@
               checkingGasTrigger
                 ? 'Memeriksa...'
                 : gasAutoTriggerActive === true
-                  ? 'Aktif (Tiap 5 Menit)'
+                  ? 'Aktif (Tiap 15 Menit)'
                   : gasAutoTriggerActive === false
                     ? 'Nonaktif'
                     : 'Belum Dicek'
@@ -2492,7 +2492,7 @@ export default {
             ' • Service Account Firebase: ' +
             (st.firebaseConfigured ? 'Aktif (' + st.firebaseProjectId + ')' : 'Belum diisi di code.gs') +
             ' • Trigger 24/7: ' +
-            (st.hasSyncTrigger ? 'Aktif (5 menit)' : 'Belum dipasang')
+            (st.hasSyncTrigger ? 'Aktif (15 menit)' : 'Belum dipasang')
         };
       } catch (err) {
         this.shopeeStatusBox = {

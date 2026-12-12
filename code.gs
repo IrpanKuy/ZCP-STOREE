@@ -32,7 +32,7 @@
  *    - FIREBASE_PRIVATE_KEY  : nilai `private_key` dari file JSON Service Account (termasuk -----BEGIN/END PRIVATE KEY-----)
  * 3. Jalankan fungsi `testFirebaseConnection` 1x untuk memastikan akses Firestore berhasil.
  * 4. Jalankan fungsi `testSyncShopeeOrders` 1x untuk uji sinkronisasi awal ke Firestore.
- * 5. Jalankan fungsi `pasangTriggerSyncShopeeOrders` 1x agar pesanan & profit otomatis tercatat tiap 5 menit (24/7).
+ * 5. Jalankan fungsi `pasangTriggerSyncShopeeOrders` 1x agar pesanan & profit otomatis tercatat tiap 15 menit (24/7).
  *
  * Cara Mengaktifkan Penghapusan Otomatis File > 1 Bulan (30 Hari):
  * 1. Di editor Apps Script, pilih fungsi `pasangTriggerHapusOtomatis` pada dropdown toolbar atas.
@@ -1673,7 +1673,7 @@ function handleShopeeSetAutoSyncTriggerAction(payload) {
       enabled: active,
       hasSyncTrigger: active,
       message: active
-        ? "Ambil pesanan otomatis (trigger 5 menit di code.gs) berhasil diaktifkan."
+        ? "Ambil pesanan otomatis (trigger 15 menit di code.gs) berhasil diaktifkan."
         : "Ambil pesanan otomatis di code.gs berhasil dinonaktifkan.",
     },
   });
@@ -5178,7 +5178,7 @@ function syncShopeeOrdersToFirestore(options) {
 }
 
 /**
- * Fungsi yang dipanggil oleh Trigger 5 menit sekali di Google Apps Script (24/7).
+ * Fungsi yang dipanggil oleh Trigger 15 menit sekali di Google Apps Script (24/7).
  */
 function syncShopeeOrdersTrigger() {
   var fbCfg = getFirebaseServiceConfig();
@@ -5231,16 +5231,16 @@ function testSyncShopeeOrders() {
 }
 
 /**
- * Pasang trigger otomatis tiap 5 menit untuk sinkronisasi 24/7 Shopee -> Firestore.
+ * Pasang trigger otomatis tiap 15 menit untuk sinkronisasi 24/7 Shopee -> Firestore.
  */
 function pasangTriggerSyncShopeeOrders() {
   hapusTriggerSyncShopeeOrders();
   ScriptApp.newTrigger("syncShopeeOrdersTrigger")
     .timeBased()
-    .everyMinutes(5)
+    .everyMinutes(15)
     .create();
   Logger.log(
-    "Trigger syncShopeeOrdersTrigger berhasil dipasang (berjalan tiap 5 menit, 24/7).",
+    "Trigger syncShopeeOrdersTrigger berhasil dipasang (berjalan tiap 15 menit, 24/7).",
   );
 }
 
