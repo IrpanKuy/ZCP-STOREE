@@ -298,7 +298,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="syncingShopee || !effectiveGasUrl"
+            :disabled="syncingShopee || exportingCatalog || catalogLoading || catalogImporting || !effectiveGasUrl"
             @click="$emit('sync-shopee')"
           >
             <span v-if="syncingShopee" class="spinner spinner-sm"></span>
@@ -345,7 +345,7 @@
             <button
               type="button"
               class="btn btn-secondary"
-              :disabled="exportingCatalog || !effectiveGasUrl"
+              :disabled="exportingCatalog || syncingShopee || !effectiveGasUrl"
               @click="openCatalogModal"
             >
               <span class="material-symbols-rounded" style="font-size: 18px;">preview</span>
@@ -354,7 +354,7 @@
             <button
               type="button"
               class="btn btn-primary"
-              :disabled="exportingCatalog || !effectiveGasUrl"
+              :disabled="exportingCatalog || syncingShopee || !effectiveGasUrl"
               @click="exportCatalogToFirestore"
             >
               <span v-if="exportingCatalog" class="spinner spinner-sm"></span>

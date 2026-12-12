@@ -575,7 +575,7 @@ export default {
         (ZcpSettingsService && ZcpSettingsService.DEFAULT_SHOPEE_CONFIG) || {
           gasUrl: '',
           apiSecret: '',
-          autoSyncEnabled: true,
+          autoSyncEnabled: false,
           autoSyncIntervalSec: 120,
           syncDaysBack: 7,
           includeUnpaid: false,
@@ -1331,40 +1331,10 @@ export default {
       }
     },
     setupShopeeAutoSyncTimer: function () {
+      // Ambil pesanan otomatis kini dikelola penuh oleh trigger server code.gs
+      // (diaktifkan/nonaktifkan di Pengaturan > Shopee API & Sync), sehingga browser
+      // tidak lagi menjalankan polling pesanan diam-diam di latar belakang.
       this.stopShopeeAutoSyncTimer();
-      if (!this.user || this.user.role !== 'superadmin') return;
-      if (!this.shopeeConfig || !this.shopeeConfig.autoSyncEnabled) return;
-
-      var self = this;
-      var intervalMs = Math.max(60, Number(this.shopeeConfig.autoSyncIntervalSec) || 120) * 1000;
-
-      this.shopeeAutoSyncTimer = setInterval(function () {
-        if (typeof document !== 'undefined' && document.hidden) return;
-        if (!self.user || self.user.role !== 'superadmin') return;
-        // Req #7: Jangan pernah auto-sync pesanan saat user berada di Master Data / Master Produk
-        if (self.currentPage === 'master-data' || self.currentPage === 'master-produk-form') {
-          return;
-        }
-        self.runShopeeSync({ source: 'auto_poll', silent: true });
-      }, intervalMs);
-
-      if (typeof document !== 'undefined') {
-        this.visibilityChangeHandler = function () {
-          if (!document.hidden && self.user && self.user.role === 'superadmin') {
-            if (self.currentPage === 'master-data' || self.currentPage === 'master-produk-form') {
-              return;
-            }
-            var lastAt =
-              self.shopeeSyncState && self.shopeeSyncState.lastSyncTimeSec
-                ? Number(self.shopeeSyncState.lastSyncTimeSec) * 1000
-                : 0;
-            if (!lastAt || Date.now() - lastAt > 60000) {
-              self.runShopeeSync({ source: 'auto_poll', silent: true });
-            }
-          }
-        };
-        document.addEventListener('visibilitychange', this.visibilityChangeHandler);
-      }
     },
     loadShopeeOrdersForProfit: async function () {
       if (!this.user || this.user.role !== 'superadmin') return;

@@ -17,7 +17,7 @@ var ALLOWED_PAGE_SIZES = [10, 20, 50, 'all'];
 var DEFAULT_SHOPEE_CONFIG = {
   gasUrl: '',
   apiSecret: '',
-  autoSyncEnabled: true,
+  autoSyncEnabled: false,
   autoSyncIntervalSec: 120,
   syncDaysBack: 7,
   includeUnpaid: false,
