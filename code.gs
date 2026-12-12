@@ -212,6 +212,10 @@ function doPost(e) {
       return handleShopeeSyncNowAction(payload);
     }
 
+    if (action === "shopeeSetAutoSyncTrigger") {
+      return handleShopeeSetAutoSyncTriggerAction(payload);
+    }
+
     if (action === "shopeeFetchCatalog") {
       return handleShopeeFetchCatalogAction(payload);
     }
@@ -670,50 +674,93 @@ function shopeeRequestRaw(path, options) {
     cleanPath = "/" + cleanPath;
   }
 
-  var timestamp = Math.floor(Date.now() / 1000);
   var isAuthEndpoint = Boolean(opts.isAuthEndpoint);
-  var queryParams = {
-    partner_id: cfg.partnerId,
-    timestamp: timestamp,
-  };
-
-  var baseString = String(cfg.partnerId) + cleanPath + String(timestamp);
+  var resolvedAccessToken = "";
   if (!isAuthEndpoint) {
-    var accessToken = opts.accessToken || getValidShopeeAccessToken();
+    resolvedAccessToken = opts.accessToken || getValidShopeeAccessToken();
     if (!cfg.shopId) {
       throw new Error(
         "SHOPEE_SHOP_ID belum tersedia. Lakukan otorisasi toko terlebih dahulu.",
       );
     }
-    baseString += String(accessToken) + String(cfg.shopId);
-    queryParams.access_token = accessToken;
-    queryParams.shop_id = cfg.shopId;
   }
 
-  queryParams.sign = shopeeHmacHex(baseString, cfg.partnerKey);
+  var method = String(opts.method || "get").toLowerCase();
+  var maxAttempts = 3;
+  var lastNetworkErr = null;
+  var response = null;
+  var statusCode = 0;
+  var rawText = "{}";
 
-  if (opts.query && typeof opts.query === "object") {
-    var extraKeys = Object.keys(opts.query);
-    for (var i = 0; i < extraKeys.length; i++) {
-      var ek = extraKeys[i];
-      queryParams[ek] = opts.query[ek];
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    var timestamp = Math.floor(Date.now() / 1000);
+    var queryParams = {
+      partner_id: cfg.partnerId,
+      timestamp: timestamp,
+    };
+
+    var baseString = String(cfg.partnerId) + cleanPath + String(timestamp);
+    if (!isAuthEndpoint) {
+      baseString += String(resolvedAccessToken) + String(cfg.shopId);
+      queryParams.access_token = resolvedAccessToken;
+      queryParams.shop_id = cfg.shopId;
+    }
+
+    queryParams.sign = shopeeHmacHex(baseString, cfg.partnerKey);
+
+    if (opts.query && typeof opts.query === "object") {
+      var extraKeys = Object.keys(opts.query);
+      for (var i = 0; i < extraKeys.length; i++) {
+        var ek = extraKeys[i];
+        queryParams[ek] = opts.query[ek];
+      }
+    }
+
+    var url = cfg.host + cleanPath + "?" + buildQueryString(queryParams);
+    var fetchOptions = {
+      method: method,
+      muteHttpExceptions: true,
+    };
+    if (method !== "get" && opts.body !== undefined) {
+      fetchOptions.contentType = "application/json";
+      fetchOptions.payload = JSON.stringify(opts.body);
+    }
+
+    try {
+      response = UrlFetchApp.fetch(url, fetchOptions);
+      statusCode = response.getResponseCode();
+      rawText = response.getContentText() || "{}";
+      if ((statusCode === 429 || statusCode >= 500) && attempt < maxAttempts) {
+        Utilities.sleep(800 * attempt);
+        continue;
+      }
+      lastNetworkErr = null;
+      break;
+    } catch (fetchErr) {
+      lastNetworkErr = fetchErr;
+      if (attempt < maxAttempts) {
+        Utilities.sleep(800 * attempt);
+        continue;
+      }
     }
   }
 
-  var url = cfg.host + cleanPath + "?" + buildQueryString(queryParams);
-  var method = String(opts.method || "get").toLowerCase();
-  var fetchOptions = {
-    method: method,
-    muteHttpExceptions: true,
-  };
-  if (method !== "get" && opts.body !== undefined) {
-    fetchOptions.contentType = "application/json";
-    fetchOptions.payload = JSON.stringify(opts.body);
+  if (lastNetworkErr) {
+    var errMsg =
+      lastNetworkErr && lastNetworkErr.message
+        ? lastNetworkErr.message
+        : String(lastNetworkErr);
+    throw new Error(
+      "Gagal terhubung ke server Shopee (" +
+        cfg.host +
+        cleanPath +
+        ") setelah " +
+        maxAttempts +
+        "x percobaan: " +
+        errMsg,
+    );
   }
 
-  var response = UrlFetchApp.fetch(url, fetchOptions);
-  var statusCode = response.getResponseCode();
-  var rawText = response.getContentText() || "{}";
   var parsed;
   try {
     parsed = JSON.parse(rawText);
@@ -1052,6 +1099,7 @@ function spCollectShopeeOrderSnsAllTime(accessToken, targetStatuses, opts) {
     if (wFrom <= earliestSec) {
       break;
     }
+    Utilities.sleep(100);
   }
 
   return {
@@ -1606,6 +1654,29 @@ function handleShopeeStatus() {
 function handleShopeeRefreshAction() {
   refreshShopeeToken();
   return handleShopeeStatus();
+}
+
+/**
+ * Handler action POST: aktifkan / nonaktifkan trigger ambil pesanan otomatis di code.gs.
+ */
+function handleShopeeSetAutoSyncTriggerAction(payload) {
+  var enabled = Boolean(payload && payload.enabled);
+  if (enabled) {
+    pasangTriggerSyncShopeeOrders();
+  } else {
+    hapusTriggerSyncShopeeOrders();
+  }
+  var active = hasShopeeSyncTrigger();
+  return jsonResponse({
+    success: true,
+    data: {
+      enabled: active,
+      hasSyncTrigger: active,
+      message: active
+        ? "Ambil pesanan otomatis (trigger 5 menit di code.gs) berhasil diaktifkan."
+        : "Ambil pesanan otomatis di code.gs berhasil dinonaktifkan.",
+    },
+  });
 }
 
 /**

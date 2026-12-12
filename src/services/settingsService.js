@@ -1,7 +1,7 @@
 /**
  * Service Firestore untuk Pengaturan Aplikasi (Default Pagination, dll.)
  */
-import { ZcpFirebase, GAS_URL } from '../firebase-config.js';
+import { ZcpFirebase } from '../firebase-config.js';
 import { ZcpActivityLogService } from './activityLogService.js';
 
 var SETTINGS_COLLECTION = 'app_settings';
@@ -15,7 +15,7 @@ var DEFAULT_GEMINI_URL =
 var DEFAULT_DRIVE_ROOT_FOLDER = 'ZCP_STORE_FILES';
 var ALLOWED_PAGE_SIZES = [10, 20, 50, 'all'];
 var DEFAULT_SHOPEE_CONFIG = {
-  gasUrl: GAS_URL || '',
+  gasUrl: '',
   apiSecret: '',
   autoSyncEnabled: true,
   autoSyncIntervalSec: 120,
@@ -56,6 +56,10 @@ function normalizePageSize(val) {
 function normalizeShowCompletedInOperasional(val) {
   return val !== false;
 }
+
+function normalizeGasUrl(val) {
+  return typeof val === 'string' ? val.trim() : '';
+}
 export const ZcpSettingsService = {
   ALLOWED_PAGE_SIZES: ALLOWED_PAGE_SIZES,
   DEFAULT_GEMINI_URL: DEFAULT_GEMINI_URL,
@@ -73,7 +77,8 @@ export const ZcpSettingsService = {
       defaultPageSize: normalizePageSize(data.defaultPageSize),
       showCompletedInOperasional: normalizeShowCompletedInOperasional(
         data.showCompletedInOperasional
-      )
+      ),
+      gasUrl: normalizeGasUrl(data.gasUrl)
     };
   },
 
@@ -89,7 +94,8 @@ export const ZcpSettingsService = {
             defaultPageSize: normalizePageSize(data.defaultPageSize),
             showCompletedInOperasional: normalizeShowCompletedInOperasional(
               data.showCompletedInOperasional
-            )
+            ),
+            gasUrl: normalizeGasUrl(data.gasUrl)
           });
         },
         function (error) {
@@ -130,6 +136,17 @@ export const ZcpSettingsService = {
       logTargets.push('Tampilan Operasional');
       logDetails.push(
         'Tampilkan pesanan selesai di Operasional: ' + (showCompleted ? 'Aktif' : 'Nonaktif')
+      );
+    }
+
+    if (p.gasUrl !== undefined) {
+      var cleanGasUrl = normalizeGasUrl(p.gasUrl);
+      updateData.gasUrl = cleanGasUrl;
+      logTargets.push('URL Google Apps Script (GAS_URL)');
+      logDetails.push(
+        cleanGasUrl
+          ? 'GAS_URL diperbarui (' + cleanGasUrl + ')'
+          : 'GAS_URL dikosongkan'
       );
     }
 
@@ -314,10 +331,8 @@ export const ZcpSettingsService = {
   updateShopeeConfig: async function (payload) {
     var db = getDbOrThrow();
     var p = payload && typeof payload === 'object' ? payload : {};
-    var gasUrl =
-      typeof p.gasUrl === 'string' && p.gasUrl.trim()
-        ? p.gasUrl.trim()
-        : DEFAULT_SHOPEE_CONFIG.gasUrl;
+    var hasExplicitGasUrl = p.gasUrl !== undefined;
+    var gasUrl = hasExplicitGasUrl ? normalizeGasUrl(p.gasUrl) : undefined;
     var apiSecret = typeof p.apiSecret === 'string' ? p.apiSecret.trim() : '';
     var autoSyncEnabled = Boolean(p.autoSyncEnabled);
     var intervalSec = Number(p.autoSyncIntervalSec);
@@ -329,24 +344,25 @@ export const ZcpSettingsService = {
     var actor =
       (ZcpActivityLogService && ZcpActivityLogService.getCurrentActor()) || {};
 
+    var shopeeDocUpdate = {
+      apiSecret: apiSecret,
+      autoSyncEnabled: autoSyncEnabled,
+      autoSyncIntervalSec: intervalSec,
+      syncDaysBack: syncDaysBack,
+      includeUnpaid: includeUnpaid,
+      autoSetDeadlineFromShipByDate: autoSetDeadlineFromShipByDate,
+      updatedByUid: actor.uid || '',
+      updatedByName: actor.nama || actor.email || 'Superadmin',
+      updatedAt: ZcpFirebase.serverTimestamp()
+    };
+    if (hasExplicitGasUrl) {
+      shopeeDocUpdate.gasUrl = gasUrl;
+    }
+
     await db
       .collection(SETTINGS_COLLECTION)
       .doc(SHOPEE_CONFIG_DOC_ID)
-      .set(
-        {
-          gasUrl: gasUrl,
-          apiSecret: apiSecret,
-          autoSyncEnabled: autoSyncEnabled,
-          autoSyncIntervalSec: intervalSec,
-          syncDaysBack: syncDaysBack,
-          includeUnpaid: includeUnpaid,
-          autoSetDeadlineFromShipByDate: autoSetDeadlineFromShipByDate,
-          updatedByUid: actor.uid || '',
-          updatedByName: actor.nama || actor.email || 'Superadmin',
-          updatedAt: ZcpFirebase.serverTimestamp()
-        },
-        { merge: true }
-      );
+      .set(shopeeDocUpdate, { merge: true });
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({
@@ -364,7 +380,7 @@ export const ZcpSettingsService = {
     }
 
     return {
-      gasUrl: gasUrl,
+      gasUrl: hasExplicitGasUrl ? gasUrl : '',
       apiSecret: apiSecret,
       autoSyncEnabled: autoSyncEnabled,
       autoSyncIntervalSec: intervalSec,

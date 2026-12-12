@@ -2,7 +2,7 @@
 <div>
   <!-- 4 Kartu KPI Keuangan Shopee -->
   <div class="kpi-grid kpi-grid-4">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Omzet Bruto Shopee</div>
@@ -18,7 +18,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-rose">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Potongan Shopee</div>
@@ -36,7 +36,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-amber">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total HPP / Modal Produk</div>
@@ -55,7 +55,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Profit Bersih</div>
@@ -205,36 +205,13 @@
         <button
           type="button"
           class="btn btn-secondary"
-          :disabled="recalculatingHpp || syncingShopee || refreshingEscrow"
+          :disabled="recalculatingHpp"
           title="Hitung ulang profit pesanan yang tampil menggunakan HPP terbaru di Master Produk"
           @click="handleRecalculateHpp"
         >
           <span v-if="recalculatingHpp" class="spinner spinner-sm"></span>
           <span v-else class="material-symbols-rounded" style="font-size: 18px;">calculate</span>
           <span>{{ recalculatingHpp ? 'Menghitung...' : 'Hitung Ulang HPP' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="refreshingEscrow || syncingShopee || recalculatingHpp"
-          title="Tarik ulang rincian potongan Shopee terbaru untuk pesanan berstatus Estimasi"
-          @click="handleRefreshEscrow"
-        >
-          <span v-if="refreshingEscrow" class="spinner spinner-sm"></span>
-          <span v-else class="material-symbols-rounded" style="font-size: 18px;">currency_exchange</span>
-          <span>{{ refreshingEscrow ? 'Memuat...' : 'Refresh Escrow' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="btn btn-primary"
-          :disabled="syncingShopee || refreshingEscrow || recalculatingHpp"
-          @click="$emit('sync-shopee')"
-        >
-          <span v-if="syncingShopee" class="spinner spinner-sm"></span>
-          <span v-else class="material-symbols-rounded" style="font-size: 18px;">sync</span>
-          <span>{{ syncingShopee ? 'Menyinkronkan...' : 'Sync Shopee' }}</span>
         </button>
       </div>
     </div>
@@ -250,7 +227,7 @@
       </div>
       <h3>Belum ada data profit pesanan Shopee</h3>
       <p>
-        Pastikan kredensial Shopee sudah terhubung di menu Pengaturan, lalu klik <strong>Sync Shopee</strong> untuk menarik pesanan dan potongan biaya secara otomatis.
+        Ambil pesanan Shopee melalui menu <strong>Pengaturan &gt; Shopee API &amp; Sync</strong> agar pesanan dan rincian potongan biaya tercatat otomatis.
       </p>
       <div class="action-group" style="justify-content: center;">
         <button
@@ -259,14 +236,6 @@
           @click="$emit('go-settings')"
         >
           Buka Pengaturan Shopee
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary"
-          :disabled="syncingShopee"
-          @click="$emit('sync-shopee')"
-        >
-          Sync Shopee Sekarang
         </button>
       </div>
     </div>
@@ -624,7 +593,6 @@ export default {
       escrowFilter: '',
       currentPage: 1,
       localPageSize: this.defaultPageSize,
-      refreshingEscrow: false,
       recalculatingHpp: false,
       detailOrder: null,
       modalBiayaTambahan: 0,
@@ -898,36 +866,6 @@ export default {
         });
       } finally {
         this.savingBiaya = false;
-      }
-    },
-    handleRefreshEscrow: async function () {
-      if (this.refreshingEscrow) return;
-      var targets = this.filteredOrders.filter(function (o) {
-        var fin = (o && o.shopeeFinancial) || {};
-        return fin.escrowStatus !== 'cancelled';
-      });
-      if (!targets.length) {
-        this.$emit('notify', {
-          type: 'info',
-          message: 'Tidak ada pesanan valid untuk diperbarui escrow-nya.'
-        });
-        return;
-      }
-      this.refreshingEscrow = true;
-      try {
-        var res = await ZcpShopeeSyncService.refreshEscrowForOrders(targets, this.produkList);
-        this.$emit('orders-updated');
-        this.$emit('notify', {
-          type: 'success',
-          message: 'Rincian escrow Shopee diperbarui untuk ' + res.updatedCount + ' pesanan.'
-        });
-      } catch (err) {
-        this.$emit('notify', {
-          type: 'error',
-          message: (err && err.message) || 'Gagal mengambil rincian escrow Shopee.'
-        });
-      } finally {
-        this.refreshingEscrow = false;
       }
     },
     handleRecalculateHpp: async function () {

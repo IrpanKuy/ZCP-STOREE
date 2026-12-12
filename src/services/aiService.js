@@ -348,6 +348,7 @@ function buildSystemInstruction(storeContext) {
     '6. `master_kategori_produk`: field valid = { namaKategori }.\n' +
     '7. `master_status_shopee`: field valid = { namaStatus }.\n' +
     '7. Untuk `UPDATE` dan `DELETE`: DILARANG mengarang `docId`. Gunakan `id` persis dari data konteks di bawah. Jika record yang dimaksud user ambigu atau tidak ditemukan, set `"operations": []` dan jelaskan di `"reply"`.\n' +
+    '   - PENTING: Saat menghapus data `master_produk` (atau master lainnya), DILARANG ikut membuat operasi `DELETE` pada koleksi `pesanan` yang terhubung dengan produk tersebut kecuali user secara eksplisit meminta menghapus pesanannya.\n' +
     '8. Jika user hanya bertanya / meminta ringkasan / membaca isi file tanpa perintah mengubah data, set `"operations": []`.\n' +
     '9. Untuk BULK CRUD (mis. mengimpor daftar pesanan dari PDF/foto, membuat banyak pesanan, menandai selesai banyak pesanan, atau menghapus banyak item sekaligus), masukkan seluruh operasinya ke array `"operations"` agar user dapat mengonfirmasi semuanya dalam satu modal.\n\n' +
     'KONTEKS DATA SAAT INI (JSON):\n' +

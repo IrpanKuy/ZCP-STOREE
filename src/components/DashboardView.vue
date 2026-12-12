@@ -2,7 +2,7 @@
 <div>
   <!-- 4 KPI Cards ala Material Dashboard -->
   <div class="kpi-grid-4">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Pesanan Aktif</div>
@@ -18,7 +18,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-amber">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Mendekati Deadline</div>
@@ -35,7 +35,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Pesanan Selesai</div>
@@ -51,7 +51,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Pesanan</div>
@@ -76,7 +76,7 @@
           <h2>Pesanan per Produk</h2>
           <p>Distribusi pesanan berdasarkan jenis produk (Top 5)</p>
         </div>
-        <span class="material-symbols-rounded" style="color: var(--text-muted);">checkroom</span>
+        <span class="material-symbols-rounded" style="color: var(--accent-info);">checkroom</span>
       </div>
       <div class="card-body">
         <div v-if="!produkStats.length" class="empty-state" style="padding: 24px 12px;">
@@ -89,7 +89,7 @@
               <span class="bar-item-meta">{{ row.count }} order ({{ row.pcs }} pcs)</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" :style="{ width: row.percent + '%' }"></div>
+              <div class="bar-fill" style="background: linear-gradient(90deg, #10b981 0%, #0d9488 100%);" :style="{ width: row.percent + '%' }"></div>
             </div>
           </div>
         </div>
@@ -102,7 +102,7 @@
           <h2>Pesanan per Expedisi</h2>
           <p>Jasa kirim paling sering dipilih (Top 5)</p>
         </div>
-        <span class="material-symbols-rounded" style="color: var(--text-muted);">local_shipping</span>
+        <span class="material-symbols-rounded" style="color: var(--accent-warning);">local_shipping</span>
       </div>
       <div class="card-body">
         <div v-if="!expedisiStats.length" class="empty-state" style="padding: 24px 12px;">
@@ -115,7 +115,7 @@
               <span class="bar-item-meta">{{ row.count }} order</span>
             </div>
             <div class="bar-track">
-              <div class="bar-fill" :style="{ width: row.percent + '%' }"></div>
+              <div class="bar-fill" style="background: linear-gradient(90deg, #10b981 0%, #0d9488 100%);" :style="{ width: row.percent + '%' }"></div>
             </div>
           </div>
         </div>
@@ -223,7 +223,7 @@
         <div class="status-list">
           <div class="status-row">
             <span class="status-row-left">
-              <span class="material-symbols-rounded" style="font-size: 18px; color: var(--text-muted);">print</span>
+              <span class="material-symbols-rounded" style="font-size: 18px; color: #7c3aed;">print</span>
               <span>Manajemen Sablon</span>
             </span>
             <span style="font-weight: 600;">
@@ -233,7 +233,7 @@
 
           <div class="status-row">
             <span class="status-row-left">
-              <span class="material-symbols-rounded" style="font-size: 18px; color: var(--text-muted);">database</span>
+              <span class="material-symbols-rounded" style="font-size: 18px; color: #4f46e5;">database</span>
               <span>Master Data</span>
             </span>
             <span style="font-weight: 600;">

@@ -2,30 +2,25 @@
  * Gateway Tunggal Komunikasi Frontend -> code.gs (Google Apps Script)
  * Browser tidak pernah menghubungi domain Shopee secara langsung.
  */
-import { GAS_URL } from '../firebase-config.js';
-
 var runtimeConfig = {
-  gasUrl: GAS_URL || '',
+  gasUrl: '',
   apiSecret: ''
 };
 
 function normalizeConfig(cfg) {
   var src = cfg && typeof cfg === 'object' ? cfg : {};
   return {
-    gasUrl:
-      typeof src.gasUrl === 'string' && src.gasUrl.trim()
-        ? src.gasUrl.trim()
-        : GAS_URL || '',
+    gasUrl: typeof src.gasUrl === 'string' ? src.gasUrl.trim() : '',
     apiSecret: typeof src.apiSecret === 'string' ? src.apiSecret.trim() : ''
   };
 }
 
 async function postToGas(action, payload, overrideConfig) {
   var cfg = overrideConfig ? normalizeConfig(overrideConfig) : runtimeConfig;
-  var url = (cfg.gasUrl || GAS_URL || '').trim();
+  var url = (cfg.gasUrl || runtimeConfig.gasUrl || '').trim();
   if (!url) {
     throw new Error(
-      'URL Web App code.gs belum diisi. Atur di Pengaturan > Integrasi Shopee API.'
+      'URL Web App Google Apps Script (GAS_URL) belum diisi. Atur di Pengaturan > Umum & Tampilan.'
     );
   }
 
@@ -120,6 +115,13 @@ export const ZcpShopeeGatewayService = {
   },
   exportCatalogToFirestore: function (options, overrideConfig) {
     return postToGas('shopeeExportCatalogToFirestore', options || {}, overrideConfig);
+  },
+  setAutoSyncTrigger: function (enabled, overrideConfig) {
+    return postToGas(
+      'shopeeSetAutoSyncTrigger',
+      { enabled: Boolean(enabled) },
+      overrideConfig
+    );
   }
 };
 

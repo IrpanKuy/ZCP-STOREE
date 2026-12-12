@@ -350,6 +350,8 @@
         v-else-if="currentPage === 'pengaturan' && user.role === 'superadmin'"
         :default-page-size="defaultPageSize"
         :show-completed-in-operasional="showCompletedInOperasional"
+        :gas-url="gasUrl"
+        :produk-list="produkList"
         :user-profile="user"
         :ai-config="aiConfig"
         :drive-config="driveConfig"
@@ -365,7 +367,8 @@
         @ai-config-updated="onAiConfigUpdated"
         @drive-config-updated="onDriveConfigUpdated"
         @shopee-config-updated="onShopeeConfigUpdated"
-        @sync-shopee="runShopeeSync({ source: 'manual_settings' })"
+        @sync-shopee="runShopeeSync({ source: 'manual_settings', allTime: true, fullSync: true })"
+        @produk-imported="onProdukImportedFromSettings"
         @pesanan-cleared="onAllPesananCleared"
         @produk-cleared="onAllProdukCleared"
       ></pengaturan-view>
@@ -550,6 +553,7 @@ export default {
       currentPage: 'dashboard',
       defaultPageSize: 10,
       showCompletedInOperasional: true,
+      gasUrl: '',
       aiConfig: {
         geminiApiUrl:
           (ZcpSettingsService && ZcpSettingsService.DEFAULT_GEMINI_URL) ||
@@ -919,6 +923,14 @@ export default {
         if (payload.showCompletedInOperasional !== undefined) {
           this.showCompletedInOperasional = payload.showCompletedInOperasional !== false;
         }
+        if (payload.gasUrl !== undefined) {
+          var nextGas = typeof payload.gasUrl === 'string' ? payload.gasUrl.trim() : '';
+          this.gasUrl = nextGas;
+          this.shopeeConfig = Object.assign({}, this.shopeeConfig, { gasUrl: nextGas });
+          if (ZcpShopeeGatewayService && typeof ZcpShopeeGatewayService.setConfig === 'function') {
+            ZcpShopeeGatewayService.setConfig(this.shopeeConfig);
+          }
+        }
       } else if (payload !== undefined) {
         this.defaultPageSize = payload;
       }
@@ -976,6 +988,12 @@ export default {
       this.refreshSidebarCounts(true);
       this.refreshPesananStats();
       this.refreshDashboardStats();
+    },
+    onProdukImportedFromSettings: function () {
+      this.cacheTimestamps.produk = 0;
+      this.loadMasterProduk(true);
+      this.refreshMasterCounts();
+      this.refreshSidebarCounts(true);
     },
     onAllProdukCleared: function () {
       this.produkList = [];
@@ -1208,6 +1226,14 @@ export default {
               var prevShowCompleted = self.showCompletedInOperasional;
               self.defaultPageSize = cfg.defaultPageSize;
               self.showCompletedInOperasional = cfg.showCompletedInOperasional !== false;
+              var nextGas = typeof cfg.gasUrl === 'string' ? cfg.gasUrl.trim() : '';
+              if (nextGas) {
+                self.gasUrl = nextGas;
+                self.shopeeConfig = Object.assign({}, self.shopeeConfig, { gasUrl: nextGas });
+                if (ZcpShopeeGatewayService && typeof ZcpShopeeGatewayService.setConfig === 'function') {
+                  ZcpShopeeGatewayService.setConfig(self.shopeeConfig);
+                }
+              }
               if (resolved && self.currentPage === 'operasional' && prevShowCompleted !== self.showCompletedInOperasional) {
                 self.refreshStatusTabCounts('operasional');
                 var nextFilters = Object.assign(
@@ -1283,6 +1309,11 @@ export default {
       var def =
         (ZcpSettingsService && ZcpSettingsService.DEFAULT_SHOPEE_CONFIG) || {};
       var nextCfg = Object.assign({}, def, cfg || {});
+      var effectiveGasUrl = (this.gasUrl || '').trim() || (nextCfg.gasUrl || '').trim();
+      if (!this.gasUrl && effectiveGasUrl) {
+        this.gasUrl = effectiveGasUrl;
+      }
+      nextCfg.gasUrl = effectiveGasUrl;
       this.shopeeConfig = nextCfg;
       if (ZcpShopeeGatewayService && typeof ZcpShopeeGatewayService.setConfig === 'function') {
         ZcpShopeeGatewayService.setConfig(nextCfg);
@@ -1704,6 +1735,7 @@ export default {
 
       if (pageKey === 'pengaturan') {
         this.loadConfigs(this.user.role);
+        this.loadMasterProduk(false);
       }
     },
     ensureAiContextLoaded: function () {

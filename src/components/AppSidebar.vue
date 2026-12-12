@@ -39,7 +39,7 @@
           <span class="material-symbols-rounded">{{ item.icon }}</span>
           <span class="nav-item-label">{{ item.label }}</span>
         </span>
-        <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
+        <span v-if="item.badge" class="nav-badge" :class="'nav-badge-' + item.tone">{{ item.badge }}</span>
       </button>
 
       <template v-if="adminNavItems.length">
@@ -56,7 +56,7 @@
             <span class="material-symbols-rounded">{{ item.icon }}</span>
             <span class="nav-item-label">{{ item.label }}</span>
           </span>
-          <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
+          <span v-if="item.badge" class="nav-badge" :class="'nav-badge-' + item.tone">{{ item.badge }}</span>
         </button>
       </template>
     </nav>
@@ -135,24 +135,28 @@ export default {
           key: 'profit-shopee',
           label: 'Profit Shopee',
           icon: 'trending_up',
+          tone: 'green',
           badge: ''
         },
         {
           key: 'akun-karyawan',
           label: 'Akun Karyawan',
           icon: 'manage_accounts',
+          tone: 'indigo',
           badge: String(this.usersCount)
         },
         {
           key: 'log-aktivitas',
           label: 'Log Aktivitas',
           icon: 'history',
+          tone: 'slate',
           badge: ''
         },
         {
           key: 'pengaturan',
           label: 'Pengaturan',
           icon: 'settings',
+          tone: 'slate',
           badge: ''
         }
       ];
@@ -163,43 +167,50 @@ export default {
           key: 'dashboard',
           label: 'Dashboard',
           icon: 'dashboard',
+          tone: 'blue',
           badge: ''
         },
         {
           key: 'pesanan',
           label: 'Pesanan',
           icon: 'shopping_bag',
+          tone: 'orange',
           badge: String(this.pesananCount)
         },
         {
           key: 'operasional',
           label: 'Operasional',
           icon: 'event_note',
+          tone: 'amber',
           badge: String(this.activePesananCount)
         },
         {
           key: 'sablon',
           label: 'Manajemen Sablon',
           icon: 'print',
+          tone: 'purple',
           badge: String(this.sablonCount)
         },
         {
           key: 'gaji',
           label: 'Gaji',
           icon: 'payments',
+          tone: 'green',
           badge: this.boronganBadgeCount > 0 ? String(this.boronganBadgeCount) : ''
         },
         {
           key: 'absensi',
           label: 'Absensi',
           icon: 'fact_check',
+          tone: 'teal',
           badge: ''
         },
         {
           key: 'master-data',
           label: 'Master Data',
           icon: 'database',
-          badge: String(this.masterTotal)
+          tone: 'indigo',
+          badge: ''
         }
       ];
     }

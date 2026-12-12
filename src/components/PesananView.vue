@@ -2,7 +2,7 @@
 <div>
   <!-- KPI Ringkasan Pesanan -->
   <div class="kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Pesanan</div>
@@ -18,7 +18,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-amber">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Sedang Diproses</div>
@@ -34,7 +34,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Pesanan Selesai</div>
@@ -60,57 +60,11 @@
       </div>
 
       <div class="panel-actions">
-        <button
-          v-if="isSuperadmin"
-          type="button"
-          class="btn btn-secondary"
-          :disabled="syncingShopee"
-          title="Tarik semua pesanan Pesanan Belum Diproses & Telah Diproses (All Time) dari Shopee melalui code.gs"
-          @click="$emit('sync-shopee')"
-        >
-          <span v-if="syncingShopee" class="spinner spinner-sm"></span>
-          <span v-else class="material-symbols-rounded" style="font-size: 18px;">sync</span>
-          <span>{{ syncingShopee ? 'Menyinkronkan...' : 'Sync Shopee' }}</span>
-        </button>
-
         <button v-if="!isReadOnly" type="button" class="btn btn-primary" @click="openAddModal">
           <span class="material-symbols-rounded" style="font-size: 19px;">add</span>
           <span>Tambah Pesanan</span>
         </button>
       </div>
-    </div>
-
-    <!-- Bar Sinkronisasi Shopee (Superadmin) -->
-    <div
-      v-if="isSuperadmin && (shopeeAutoSyncActive || (shopeeSyncState && (shopeeSyncState.lastSyncSummary || shopeeSyncState.lastError)))"
-      class="shopee-sync-bar"
-    >
-      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <span class="shopee-status-badge">
-          <span class="material-symbols-rounded" style="font-size: 14px;">bolt</span>
-          <span>{{ shopeeAutoSyncActive ? 'Shopee Auto-Sync Aktif' : 'Shopee Sync Siap' }}</span>
-        </span>
-        <span v-if="shopeeSyncState && shopeeSyncState.lastSyncSummary" class="form-hint" style="margin: 0;">
-          {{ shopeeSyncState.lastSyncSummary }}
-          <template v-if="shopeeSyncState.lastSyncAt">
-            &bull; {{ formatSyncTimestamp(shopeeSyncState.lastSyncAt) }}
-          </template>
-        </span>
-        <span
-          v-if="shopeeSyncState && shopeeSyncState.lastError"
-          style="color: var(--accent-danger); font-size: 12px; font-weight: 600;"
-        >
-          Error terakhir: {{ shopeeSyncState.lastError }}
-        </span>
-      </div>
-      <button
-        type="button"
-        class="link-btn"
-        style="font-size: 12px; font-weight: 700;"
-        @click="$emit('open-profit-shopee')"
-      >
-        Lihat Total Profit Shopee &rarr;
-      </button>
     </div>
 
     <!-- Order Status Tabs ala Shopee Seller Centre -->
@@ -1586,15 +1540,21 @@ import { ZcpPesananService } from '../services/pesananService.js';
 var stagedFileSeq = 1;
 var produkRowSeq = 1;
 
+var HIDDEN_SHOPEE_TABS = {
+  'dibatalkan': true,
+  'menunggu konfirmasi': true
+};
+
 var SHOPEE_TAB_PRIORITY = {
-  'belum bayar': 1,
-  'perlu dikirim': 2,
-  'diproses': 3,
-  'telah diproses': 4,
+  'pesanan belum diproses': 1,
+  'belum diproses': 1,
+  'telah diproses': 2,
+  'perlu dikirim': 3,
+  'diproses': 4,
   'dikirim': 5,
   'selesai': 6,
-  'pengembalian': 7,
-  'dibatalkan': 8
+  'belum bayar': 7,
+  'pengembalian': 8
 };
 
 function makeProdukRow(overrides) {
@@ -1792,8 +1752,9 @@ export default {
       var names = [];
       (this.statusShopeeList || []).forEach(function (st) {
         var nm = st && st.namaStatus ? String(st.namaStatus).trim() : '';
-        if (nm && !seen[nm.toLowerCase()]) {
-          seen[nm.toLowerCase()] = true;
+        var low = nm.toLowerCase();
+        if (nm && !HIDDEN_SHOPEE_TABS[low] && !seen[low]) {
+          seen[low] = true;
           names.push(nm);
         }
       });
@@ -2100,7 +2061,10 @@ export default {
     getShopeeStatusPillClass: function (statusName) {
       var s = String(statusName || '').trim().toLowerCase();
       if (!s) return 'is-default';
-      if (s.indexOf('perlu dikirim') !== -1 || s.indexOf('ready') !== -1) return 'is-perlu-dikirim';
+      if (s.indexOf('belum diproses') !== -1 || s.indexOf('perlu dikirim') !== -1 || s.indexOf('ready') !== -1) {
+        return 'is-belum-diproses';
+      }
+      if (s.indexOf('telah diproses') !== -1) return 'is-telah-diproses';
       if (s.indexOf('proses') !== -1 || s.indexOf('belum bayar') !== -1) return 'is-diproses';
       if (s.indexOf('dikirim') !== -1 || s.indexOf('kirim') !== -1) return 'is-dikirim';
       if (s.indexOf('selesai') !== -1) return 'is-selesai';

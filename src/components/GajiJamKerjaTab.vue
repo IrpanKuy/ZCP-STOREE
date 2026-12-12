@@ -34,7 +34,7 @@
         </div>
       </div>
 
-      <div v-if="myTarifPerJam <= 0" class="alert alert-warning" style="margin-bottom: 14px;">
+      <div v-if="myTarifPerJam <= 0" class="alert alert-warning" style="margin: 16px 20px 0;">
         <span class="material-symbols-rounded">info</span>
         <div>
           Tarif gaji per jam Anda saat ini masih <strong>Rp 0 / jam</strong>. Hubungi Superadmin untuk mengatur tarif pada menu Akun Karyawan.

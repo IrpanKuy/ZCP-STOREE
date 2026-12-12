@@ -212,230 +212,237 @@
           </button>
         </div>
       </div>
+
+      <!-- Kartu URL Google Apps Script (GAS_URL) -->
+      <div class="card">
+        <div class="card-header-simple">
+          <div>
+            <h2>URL Google Apps Script (GAS_URL)</h2>
+            <p>Endpoint Web App <code>code.gs</code> untuk koneksi Shopee API &amp; sinkronisasi otomatis.</p>
+          </div>
+          <span class="material-symbols-rounded" style="color: var(--accent-info);">link</span>
+        </div>
+        <form class="card-body" @submit.prevent="saveGasUrl">
+          <div class="form-group">
+            <label class="form-label" for="general-gas-url">URL Web App Google Apps Script (/exec)</label>
+            <input
+              id="general-gas-url"
+              v-model="generalGasUrl"
+              type="url"
+              class="form-control"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              :disabled="savingGasUrl"
+            />
+            <div class="form-hint">
+              Wajib berakhiran <code>/exec</code>. Disimpan di Firestore (tidak lagi di-hardcode di <code>firebase-config.js</code>).
+            </div>
+          </div>
+          <div style="display: flex; justify-content: flex-end;">
+            <button type="submit" class="btn btn-primary" :disabled="savingGasUrl">
+              <span v-if="savingGasUrl" class="spinner spinner-sm"></span>
+              <span>{{ savingGasUrl ? 'Menyimpan...' : 'Simpan GAS URL' }}</span>
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
-  <!-- TAB 2: Shopee API & Sync -->
-  <div v-else-if="activeTab === 'shopee'" style="max-width: 820px;">
+  <!-- TAB 2: Shopee API & Sync (Ringkas & Fungsional) -->
+  <div v-else-if="activeTab === 'shopee'" style="max-width: 820px; display: flex; flex-direction: column; gap: 16px;">
+    <div v-if="!effectiveGasUrl" class="alert alert-warning" role="alert" style="margin-bottom: 0;">
+      <span class="material-symbols-rounded">warning</span>
+      <div style="flex: 1;">
+        <strong>URL Google Apps Script (GAS_URL) belum diisi.</strong>
+        <div class="form-hint" style="margin-top: 2px;">
+          Isi URL Web App <code>code.gs</code> terlebih dahulu pada tab <strong>Umum &amp; Tampilan</strong> agar fitur Shopee API &amp; Sync dapat berjalan.
+        </div>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          style="margin-top: 8px;"
+          @click="activeTab = 'umum'"
+        >
+          <span>Isi GAS_URL di Umum &amp; Tampilan</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 1. Ambil Semua Pesanan -->
     <div class="card">
       <div class="card-header-simple">
         <div>
-          <h2>Integrasi Shopee API &amp; Auto-Sync (via code.gs)</h2>
-          <p>Seluruh request ke Shopee &amp; perhitungan potongan/profit dijalankan aman melalui Google Apps Script.</p>
+          <h2>Ambil Semua Pesanan Shopee</h2>
+          <p>Tarik seluruh pesanan dari Shopee (Pesanan Belum Diproses &amp; Telah Diproses) ke sistem via <code>code.gs</code>.</p>
         </div>
-        <span class="material-symbols-rounded" style="color: #ea580c;">local_mall</span>
+        <span class="material-symbols-rounded" style="color: #ea580c;">shopping_bag</span>
       </div>
-      <form class="card-body" @submit.prevent="saveShopeeConfig">
-        <div class="form-group">
-          <label class="form-label" for="shopee-gas-url">URL Web App Google Apps Script (code.gs)</label>
-          <input
-            id="shopee-gas-url"
-            v-model="shopeeGasUrl"
-            type="url"
-            class="form-control"
-            placeholder="https://script.google.com/macros/s/.../exec"
-            :disabled="savingShopeeConfig || checkingShopeeStatus"
-            required
-          />
-          <div class="form-hint">
-            Wajib berakhiran <code>/exec</code>. Browser hanya berkomunikasi ke URL ini agar request Shopee tidak terblokir.
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="shopee-api-secret">API Secret code.gs (Opsional)</label>
-          <div style="position: relative; display: flex; align-items: center;">
-            <input
-              id="shopee-api-secret"
-              v-model="shopeeApiSecret"
-              :type="showShopeeSecret ? 'text' : 'password'"
-              class="form-control"
-              style="padding-right: 44px;"
-              placeholder="Samakan dengan var API_SECRET di code.gs (kosongkan jika tidak dipakai)"
-              autocomplete="off"
-              :disabled="savingShopeeConfig || checkingShopeeStatus"
-            />
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon-sm"
-              style="position: absolute; right: 6px;"
-              :title="showShopeeSecret ? 'Sembunyikan Secret' : 'Lihat Secret'"
-              @click="showShopeeSecret = !showShopeeSecret"
-            >
-              <span class="material-symbols-rounded" style="font-size: 18px;">
-                {{ showShopeeSecret ? 'visibility_off' : 'visibility' }}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div class="form-group">
-            <label class="form-label" for="shopee-sync-interval">Interval Auto-Sync Realtime (Web App)</label>
-            <select
-              id="shopee-sync-interval"
-              v-model.number="shopeeAutoSyncIntervalSec"
-              class="form-select"
-              :disabled="savingShopeeConfig || !shopeeAutoSyncEnabled"
-            >
-              <option :value="60">Setiap 1 Menit</option>
-              <option :value="120">Setiap 2 Menit (Disarankan)</option>
-              <option :value="300">Setiap 5 Menit</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="shopee-days-back">Rentang Tarik Awal</label>
-            <select
-              id="shopee-days-back"
-              v-model.number="shopeeSyncDaysBack"
-              class="form-select"
-              :disabled="savingShopeeConfig"
-            >
-              <option :value="3">3 Hari Terakhir</option>
-              <option :value="7">7 Hari Terakhir</option>
-              <option :value="15">15 Hari Terakhir (Maks. Shopee)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-group" style="display: flex; flex-direction: column; gap: 8px;">
-          <label class="setting-checklist-card" :class="{ checked: shopeeAutoSyncEnabled }">
-            <input
-              v-model="shopeeAutoSyncEnabled"
-              type="checkbox"
-              class="setting-checklist-input"
-              :disabled="savingShopeeConfig"
-            />
-            <div class="setting-checklist-content">
-              <div class="setting-checklist-title">
-                <span>Aktifkan Auto-Sync Realtime saat Web App dibuka</span>
-              </div>
-              <div class="form-hint" style="margin-top: 2px;">
-                Otomatis menarik pesanan baru, update status, &amp; potongan profit Shopee ke Firestore.
-              </div>
-            </div>
-          </label>
-
-          <label class="setting-checklist-card" :class="{ checked: shopeeIncludeUnpaid }">
-            <input
-              v-model="shopeeIncludeUnpaid"
-              type="checkbox"
-              class="setting-checklist-input"
-              :disabled="savingShopeeConfig"
-            />
-            <div class="setting-checklist-content">
-              <div class="setting-checklist-title">
-                <span>Sertakan Pesanan Belum Bayar (UNPAID)</span>
-              </div>
-              <div class="form-hint" style="margin-top: 2px;">
-                Secara default dinonaktifkan agar pesanan belum dibayar tidak masuk antrean sablon.
-              </div>
-            </div>
-          </label>
-
-          <label class="setting-checklist-card" :class="{ checked: shopeeAutoDeadline }">
-            <input
-              v-model="shopeeAutoDeadline"
-              type="checkbox"
-              class="setting-checklist-input"
-              :disabled="savingShopeeConfig"
-            />
-            <div class="setting-checklist-content">
-              <div class="setting-checklist-title">
-                <span>Isi Deadline Otomatis dari Batas Kirim Shopee (ship_by_date)</span>
-              </div>
-            </div>
-          </label>
-        </div>
-
+      <div class="card-body">
         <div
-          v-if="shopeeStatusBox"
-          class="ai-config-status"
-          :class="shopeeStatusBox.type"
-          style="flex-direction: column; align-items: flex-start; gap: 4px;"
+          v-if="shopeeSyncState && (shopeeSyncState.lastSyncSummary || shopeeSyncState.lastError)"
+          class="shopee-sync-summary-box"
+          style="margin-bottom: 14px;"
         >
-          <div style="display: flex; align-items: center; gap: 6px; font-weight: 700;">
-            <span class="material-symbols-rounded" style="font-size: 18px;">
-              {{ shopeeStatusBox.type === 'success' ? 'check_circle' : 'error' }}
-            </span>
-            <span>{{ shopeeStatusBox.title }}</span>
+          <div v-if="shopeeSyncState.lastSyncSummary" class="form-hint" style="margin: 0;">
+            <strong>Sync Terakhir:</strong> {{ shopeeSyncState.lastSyncSummary }}
           </div>
-          <div style="font-size: 12px; opacity: 0.92;">{{ shopeeStatusBox.detail }}</div>
-        </div>
-
-        <div v-if="shopeeSyncState && (shopeeSyncState.lastSyncSummary || shopeeSyncState.lastError)" class="form-hint" style="margin-top: 8px;">
-          <div v-if="shopeeSyncState.lastSyncSummary">
-            <strong>Status Sync Terakhir:</strong> {{ shopeeSyncState.lastSyncSummary }}
-          </div>
-          <div v-if="shopeeSyncState.lastError" style="color: var(--accent-danger);">
+          <div v-if="shopeeSyncState.lastError" style="color: var(--accent-danger); font-size: 12px; margin-top: 4px;">
             <strong>Error:</strong> {{ shopeeSyncState.lastError }}
           </div>
         </div>
 
-        <details style="margin-top: 10px; margin-bottom: 12px;">
-          <summary style="cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--accent-info);">
-            Panduan Setup Sync 24/7 via Firebase Service Account di code.gs
-          </summary>
-          <ol style="margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); line-height: 1.55;">
-            <li>Buka Firebase Console &rarr; <strong>Project Settings &rarr; Service Accounts &rarr; Generate new private key</strong> (download file JSON).</li>
-            <li>Di Google Apps Script Editor &rarr; tempel isi terbaru <code>code.gs</code>, lalu simpan &amp; Deploy versi baru.</li>
-            <li>Buka <strong>Project Settings &rarr; Script Properties</strong> di Apps Script, tambahkan:
-              <code>FIREBASE_PROJECT_ID</code> (<code>zcp-test-88eac</code>),
-              <code>FIREBASE_CLIENT_EMAIL</code>, dan <code>FIREBASE_PRIVATE_KEY</code> dari file JSON tadi.</li>
-            <li>Jalankan fungsi <code>testFirebaseConnection</code> 1x, lalu jalankan <code>pasangTriggerSyncShopeeOrders</code> 1x agar sinkronisasi berjalan otomatis tiap 5 menit (24/7) meskipun browser ditutup.</li>
-          </ol>
-        </details>
-
-        <div style="margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span class="form-hint">
+            Menarik pesanan baru, memperbarui status pengiriman, dan menghitung potongan/profit Shopee secara otomatis.
+          </span>
           <button
             type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="checkingShopeeStatus || savingShopeeConfig"
-            @click="checkShopeeConnection"
-          >
-            <span v-if="checkingShopeeStatus" class="spinner spinner-sm"></span>
-            <span v-else class="material-symbols-rounded" style="font-size: 16px;">network_check</span>
-            <span>Cek Status</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="checkingShopeeStatus || savingShopeeConfig"
-            @click="refreshShopeeToken"
-          >
-            <span class="material-symbols-rounded" style="font-size: 16px;">autorenew</span>
-            <span>Refresh Token</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="checkingShopeeStatus || savingShopeeConfig"
-            @click="openShopeeAuthUrl"
-          >
-            <span class="material-symbols-rounded" style="font-size: 16px;">open_in_new</span>
-            <span>Otorisasi Toko</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            :disabled="syncingShopee || savingShopeeConfig"
+            class="btn btn-primary"
+            :disabled="syncingShopee || !effectiveGasUrl"
             @click="$emit('sync-shopee')"
           >
             <span v-if="syncingShopee" class="spinner spinner-sm"></span>
-            <span v-else class="material-symbols-rounded" style="font-size: 16px;">sync</span>
-            <span>Sync Sekarang</span>
-          </button>
-          <button
-            type="submit"
-            class="btn btn-primary"
-            :disabled="savingShopeeConfig || checkingShopeeStatus"
-          >
-            <span v-if="savingShopeeConfig" class="spinner spinner-sm"></span>
-            <span>{{ savingShopeeConfig ? 'Menyimpan...' : 'Simpan Konfigurasi Shopee' }}</span>
+            <span v-else class="material-symbols-rounded" style="font-size: 18px;">sync</span>
+            <span>{{ syncingShopee ? 'Mengambil Pesanan...' : 'Ambil Semua Pesanan' }}</span>
           </button>
         </div>
-      </form>
+      </div>
+    </div>
+
+    <!-- 2. Ambil Semua Produk -->
+    <div class="card">
+      <div class="card-header-simple">
+        <div>
+          <h2>Ambil Semua Produk (Katalog Shopee)</h2>
+          <p>Ekspor seluruh produk, galeri foto, dan variasi dari toko Shopee ke Master Data Produk.</p>
+        </div>
+        <span class="material-symbols-rounded" style="color: var(--accent-info);">inventory_2</span>
+      </div>
+      <div class="card-body">
+        <div v-if="exportingCatalog || exportProgressText" class="catalog-export-banner" role="status" style="margin: 0 0 14px 0; border-radius: var(--radius-sm);">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span v-if="exportingCatalog" class="spinner spinner-sm" style="border-color: var(--border-strong); border-top-color: var(--accent-info);"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 18px; color: var(--accent-success);">check_circle</span>
+            <span style="font-size: 13px; font-weight: 600;">{{ exportProgressText }}</span>
+          </div>
+          <button
+            v-if="!exportingCatalog"
+            type="button"
+            class="btn btn-ghost btn-icon"
+            style="min-height: 28px; width: 28px;"
+            aria-label="Tutup status export"
+            @click="exportProgressText = ''"
+          >
+            <span class="material-symbols-rounded" style="font-size: 16px;">close</span>
+          </button>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span class="form-hint">
+            HPP &amp; sisi sablon yang sudah diatur di Master Data tetap dipertahankan saat sinkronisasi produk.
+          </span>
+          <div class="action-group" style="flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              :disabled="exportingCatalog || !effectiveGasUrl"
+              @click="openCatalogModal"
+            >
+              <span class="material-symbols-rounded" style="font-size: 18px;">preview</span>
+              <span>Preview &amp; Pilih Katalog</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="exportingCatalog || !effectiveGasUrl"
+              @click="exportCatalogToFirestore"
+            >
+              <span v-if="exportingCatalog" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 18px;">cloud_sync</span>
+              <span>{{ exportingCatalog ? 'Mengambil Produk...' : 'Ambil Semua Produk' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Ambil Pesanan Otomatis (Trigger code.gs) -->
+    <div class="card">
+      <div class="card-header-simple">
+        <div>
+          <h2>Ambil Pesanan Otomatis (<code>code.gs</code>)</h2>
+          <p>Aktifkan atau nonaktifkan trigger otomatis di Google Apps Script agar pesanan ditarik tiap 5 menit (24/7).</p>
+        </div>
+        <span
+          class="status-badge"
+          :class="gasAutoTriggerActive === true ? 'done' : gasAutoTriggerActive === false ? 'neutral' : 'warn'"
+        >
+          <span class="material-symbols-rounded" style="font-size: 14px;">
+            {{ gasAutoTriggerActive === true ? 'bolt' : gasAutoTriggerActive === false ? 'pause_circle' : 'help' }}
+          </span>
+          <span>
+            {{
+              checkingGasTrigger
+                ? 'Memeriksa...'
+                : gasAutoTriggerActive === true
+                  ? 'Aktif (Tiap 5 Menit)'
+                  : gasAutoTriggerActive === false
+                    ? 'Nonaktif'
+                    : 'Belum Dicek'
+            }}
+          </span>
+        </span>
+      </div>
+      <div class="card-body">
+        <div
+          v-if="gasTriggerError"
+          class="ai-config-status error"
+          style="margin-bottom: 12px;"
+        >
+          <span class="material-symbols-rounded" style="font-size: 18px;">error</span>
+          <span>{{ gasTriggerError }}</span>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span class="form-hint">
+            Berjalan langsung di server <code>code.gs</code> walaupun web app sedang ditutup.
+          </span>
+          <div class="action-group" style="flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="checkingGasTrigger || togglingGasTrigger || !effectiveGasUrl"
+              @click="checkGasAutoTriggerStatus"
+            >
+              <span v-if="checkingGasTrigger" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
+              <span>Cek Status</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-success"
+              :disabled="togglingGasTrigger || checkingGasTrigger || !effectiveGasUrl || gasAutoTriggerActive === true"
+              @click="setGasAutoTrigger(true)"
+            >
+              <span v-if="togglingGasTrigger && gasTriggerTarget === true" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 18px;">play_circle</span>
+              <span>Aktifkan Otomatis</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-danger"
+              :disabled="togglingGasTrigger || checkingGasTrigger || !effectiveGasUrl || gasAutoTriggerActive === false"
+              @click="setGasAutoTrigger(false)"
+            >
+              <span v-if="togglingGasTrigger && gasTriggerTarget === false" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 18px;">stop_circle</span>
+              <span>Nonaktifkan Otomatis</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -785,6 +792,340 @@
       </div>
     </div>
   </div>
+
+  <!-- MODAL PREVIEW & PILIH KATALOG SHOPEE -->
+  <div
+    v-if="catalogModalOpen"
+    class="modal-overlay"
+    role="dialog"
+    aria-modal="true"
+    @click.self="closeCatalogModal"
+  >
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Tarik &amp; Preview Katalog Produk Shopee</h3>
+          <p class="modal-subtitle">
+            Default semua Nama Variant <strong>Dengan Sisi = OFF</strong>. Aktifkan <strong>Dengan Sisi</strong> pada maksimal 1 Nama Variant per produk bila perlu.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          :disabled="catalogImporting"
+          aria-label="Tutup modal katalog"
+          @click="closeCatalogModal"
+        >
+          <span class="material-symbols-rounded">close</span>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div v-if="catalogError" class="alert alert-danger" role="alert">
+          <span class="material-symbols-rounded">error</span>
+          <div>{{ catalogError }}</div>
+        </div>
+
+        <div v-if="catalogLoading && !catalogItems.length" class="empty-state" style="padding: 36px 16px;">
+          <div class="spinner spinner-lg" style="margin-bottom: 10px;"></div>
+          <p>Mengambil daftar produk, galeri foto, dan variasi dari Shopee via code.gs...</p>
+        </div>
+
+        <div v-else-if="!catalogItems.length" class="empty-state" style="padding: 32px 16px;">
+          <p>Tidak ada produk ditemukan atau koneksi Shopee belum diotorisasi.</p>
+          <button type="button" class="btn btn-secondary btn-sm" @click="fetchCatalogPage(0, false)">
+            Muat Ulang
+          </button>
+        </div>
+
+        <div v-else class="catalog-import-list">
+          <div
+            v-for="cItem in catalogItems"
+            :key="cItem.itemId"
+            class="catalog-import-card"
+            :class="{ 'is-selected': cItem.selected }"
+          >
+            <div class="catalog-import-head">
+              <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; flex: 1; min-width: 240px;">
+                <input
+                  v-model="cItem.selected"
+                  type="checkbox"
+                  style="margin-top: 4px;"
+                  :disabled="catalogImporting"
+                />
+                <div class="produk-thumb-wrap">
+                  <img
+                    v-if="cItem.imageUrl"
+                    :src="cItem.imageUrl"
+                    :alt="cItem.itemName"
+                    class="produk-thumb-md"
+                    referrerpolicy="no-referrer"
+                  />
+                  <span
+                    v-if="cItem.images.length > 1"
+                    class="produk-thumb-count"
+                    :title="cItem.images.length + ' foto galeri'"
+                  >
+                    {{ cItem.images.length }} foto
+                  </span>
+                </div>
+                <div style="flex: 1;">
+                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <strong>{{ cItem.itemName }}</strong>
+                    <span
+                      class="status-badge"
+                      :class="cItem.alreadyInMaster ? 'done' : 'active'"
+                      style="font-size: 10.5px;"
+                    >
+                      {{ cItem.alreadyInMaster ? 'Sudah di Master (akan di-merge)' : 'Baru' }}
+                    </span>
+                  </div>
+                  <div class="form-hint" style="margin-top: 3px;">
+                    Item ID: {{ cItem.itemId }}
+                    <template v-if="cItem.itemSku"> &bull; SKU: {{ cItem.itemSku }}</template>
+                    &bull; {{ cItem.images.length }} foto galeri
+                    &bull; {{ cItem.variantGroups.length }} Nama Variant
+                    &bull; {{ cItem.models.length }} kombinasi Shopee
+                  </div>
+
+                  <div v-if="cItem.images.length > 1" class="catalog-mini-gallery">
+                    <img
+                      v-for="(gImg, gIdx) in cItem.images.slice(0, 6)"
+                      :key="gImg + '_' + gIdx"
+                      :src="gImg"
+                      :alt="'Galeri ' + (gIdx + 1)"
+                      class="catalog-mini-gallery-img"
+                      referrerpolicy="no-referrer"
+                    />
+                    <span v-if="cItem.images.length > 6" class="form-hint" style="font-size: 11px;">
+                      +{{ cItem.images.length - 6 }}
+                    </span>
+                  </div>
+                </div>
+              </label>
+
+              <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
+                <span
+                  class="status-badge"
+                  :class="getCatalogActiveSisiGroup(cItem) ? 'done' : 'neutral'"
+                  style="font-size: 11px;"
+                >
+                  {{
+                    getCatalogActiveSisiGroup(cItem)
+                      ? 'Sisi Aktif: ' + getCatalogActiveSisiGroup(cItem).name
+                      : 'Tanpa Sisi'
+                  }}
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  style="font-size: 11.5px; min-height: 28px; padding: 0 8px;"
+                  @click="cItem.showModels = !cItem.showModels"
+                >
+                  <span class="material-symbols-rounded" style="font-size: 16px;">
+                    {{ cItem.showModels ? 'expand_less' : 'expand_more' }}
+                  </span>
+                  <span>
+                    {{ cItem.showModels ? 'Sembunyikan Kombinasi' : 'Lihat ' + cItem.models.length + ' Kombinasi' }}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              v-if="cItem.variantGroups.length"
+              style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;"
+            >
+              <div
+                v-for="(vg, vgIdx) in cItem.variantGroups"
+                :key="vg.id || vg.name"
+                class="vg-card"
+                :class="{ 'is-sisi-active': vg.denganSisi }"
+                style="padding: 10px 12px;"
+              >
+                <div class="vg-card-header" style="margin-bottom: 6px;">
+                  <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
+                    <strong style="font-size: 12.5px;">{{ vg.name }}</strong>
+                    <span class="badge-count" style="font-size: 10.5px;">{{ vg.options.length }} child</span>
+                    <span v-if="vg.denganSisi" class="vg-sisi-badge" style="font-size: 10.5px;">
+                      Dengan Sisi
+                    </span>
+                  </div>
+
+                  <label
+                    class="vg-sisi-toggle toggle-switch-inline"
+                    :class="{ 'is-on': vg.denganSisi }"
+                    title="Maksimal 1 Nama Variant per produk yang dapat mengaktifkan Dengan Sisi"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="vg.denganSisi"
+                      :disabled="catalogImporting"
+                      style="display: none;"
+                      @change="onCatalogGroupToggleSisi(cItem, vgIdx, $event.target.checked)"
+                    />
+                    <span class="toggle-switch-track">
+                      <span class="toggle-switch-thumb"></span>
+                    </span>
+                    <span class="toggle-switch-label">
+                      Dengan Sisi: {{ vg.denganSisi ? 'ON' : 'OFF' }}
+                    </span>
+                  </label>
+                </div>
+
+                <div v-if="!vg.denganSisi" class="chips-wrap">
+                  <span
+                    v-for="(opt, oIdx) in vg.options"
+                    :key="opt.label + '_' + oIdx"
+                    class="detail-variant-option-chip"
+                  >
+                    <img
+                      v-if="opt.imageUrl"
+                      :src="opt.imageUrl"
+                      :alt="opt.label"
+                      class="detail-variant-option-thumb"
+                      referrerpolicy="no-referrer"
+                    />
+                    <span>{{ opt.label }}</span>
+                  </span>
+                </div>
+
+                <div v-else style="display: flex; flex-direction: column; gap: 6px;">
+                  <div class="vg-bulk-sisi-bar" style="padding: 6px 8px;">
+                    <input
+                      v-model="vg.bulkSisiText"
+                      type="text"
+                      class="form-control"
+                      style="flex: 1; font-size: 12px; padding: 4px 8px; min-height: 30px;"
+                      placeholder="Sisi massal (pisah koma), mis: Depan, Belakang"
+                      :disabled="catalogImporting"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      style="white-space: nowrap; font-size: 11px;"
+                      :disabled="catalogImporting || !(vg.bulkSisiText || '').trim()"
+                      @click="applyCatalogBulkSidesToGroup(vg)"
+                    >
+                      Terapkan ke Semua Child
+                    </button>
+                  </div>
+
+                  <div
+                    v-for="(opt, oIdx) in vg.options"
+                    :key="opt.label + '_' + oIdx"
+                    class="catalog-variant-mini-row"
+                    style="grid-template-columns: minmax(140px, 1fr) minmax(200px, 1.6fr);"
+                  >
+                    <div style="display: flex; align-items: center; gap: 7px; min-width: 0;">
+                      <img
+                        v-if="opt.imageUrl"
+                        :src="opt.imageUrl"
+                        :alt="opt.label"
+                        class="produk-thumb-sm"
+                        style="width: 28px; height: 28px;"
+                        referrerpolicy="no-referrer"
+                      />
+                      <span style="font-weight: 600; font-size: 12.5px; word-break: break-word;">
+                        {{ opt.label }}
+                      </span>
+                    </div>
+
+                    <input
+                      v-model="opt.sisiInputText"
+                      type="text"
+                      class="form-control"
+                      style="font-size: 12px; padding: 5px 8px;"
+                      placeholder="Sisi sablon (pisah koma), mis: Logo Atas 1, A5"
+                      :disabled="catalogImporting"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="cItem.showModels" class="catalog-variant-mini-list" style="margin-top: 8px;">
+              <div
+                v-for="md in cItem.models"
+                :key="md.modelId || md.modelName"
+                class="catalog-variant-mini-row"
+                style="grid-template-columns: 1fr auto;"
+              >
+                <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                  <img
+                    v-if="md.imageUrl"
+                    :src="md.imageUrl"
+                    :alt="md.modelName"
+                    class="produk-thumb-sm"
+                    referrerpolicy="no-referrer"
+                  />
+                  <div style="min-width: 0;">
+                    <div style="font-weight: 600; font-size: 12.5px; word-break: break-word;">
+                      {{ md.modelName }}
+                    </div>
+                    <div class="form-hint" style="font-size: 11px;">
+                      <span v-if="md.price > 0">{{ formatRupiah(md.price) }}</span>
+                      <span v-if="md.modelSku"> &bull; SKU: {{ md.modelSku }}</span>
+                    </div>
+                    <div v-if="md.variantAttributes && Object.keys(md.variantAttributes).length" class="chips-wrap" style="margin-top: 3px;">
+                      <span
+                        v-for="(val, key) in md.variantAttributes"
+                        :key="key"
+                        class="variant-group-badge"
+                      >
+                        {{ key }}: {{ val }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-hint" style="font-size: 11.5px; white-space: nowrap;">
+                  ID: {{ md.modelId || '-' }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="catalogHasNext" style="text-align: center; padding-top: 4px;">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="catalogLoading || catalogImporting"
+              @click="fetchCatalogPage(catalogNextOffset, true)"
+            >
+              <span v-if="catalogLoading" class="spinner spinner-sm"></span>
+              <span>{{ catalogLoading ? 'Memuat...' : 'Muat Produk Berikutnya' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+        <span class="form-hint" style="margin-right: auto;">
+          {{ selectedCatalogCount }} produk terpilih untuk disimpan ke Master Produk
+        </span>
+        <div class="action-group">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            :disabled="catalogImporting"
+            @click="closeCatalogModal"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="catalogImporting || selectedCatalogCount === 0"
+            @click="importSelectedCatalog"
+          >
+            <span v-if="catalogImporting" class="spinner spinner-sm"></span>
+            <span>{{ catalogImporting ? 'Mengimpor...' : 'Import ke Master Produk' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 </template>
 
@@ -797,6 +1138,159 @@ import { ZcpShopeeGatewayService } from '../services/shopeeGatewayService.js';
 import { ZcpPesananService } from '../services/pesananService.js';
 import { ZcpMasterService } from '../services/masterService.js';
 
+function parseCommaList(text) {
+  var parts = String(text || '').split(',');
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var val = parts[i].trim();
+    if (!val) continue;
+    var low = val.toLowerCase();
+    if (!seen[low]) {
+      seen[low] = true;
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function dedupeSides(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var val = String(rawList[i] || '').trim();
+    if (!val) continue;
+    var low = val.toLowerCase();
+    if (!seen[low]) {
+      seen[low] = true;
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+function normalizeProductImgUrl(u) {
+  var s = String(u || '').trim();
+  if (!s) return '';
+  if (
+    s.indexOf('http://') === 0 &&
+    (s.indexOf('shopee') !== -1 || s.indexOf('susercontent') !== -1)
+  ) {
+    return 'https://' + s.slice(7);
+  }
+  return s;
+}
+
+function normalizeOptionItem(rawOpt) {
+  if (rawOpt && typeof rawOpt === 'object') {
+    var img = '';
+    if (typeof rawOpt.imageUrl === 'string') {
+      img = normalizeProductImgUrl(rawOpt.imageUrl);
+    } else if (rawOpt.image && typeof rawOpt.image.image_url === 'string') {
+      img = normalizeProductImgUrl(rawOpt.image.image_url);
+    } else if (typeof rawOpt.image === 'string') {
+      img = normalizeProductImgUrl(rawOpt.image);
+    }
+    return {
+      label: String(rawOpt.label || rawOpt.option || rawOpt.name || rawOpt.value || '').trim(),
+      imageUrl: img,
+      sisiList: dedupeSides(rawOpt.sisiList)
+    };
+  }
+  return {
+    label: String(rawOpt || '').trim(),
+    imageUrl: '',
+    sisiList: []
+  };
+}
+
+function normalizeVariantGroupsForDisplay(rawGroups) {
+  if (ZcpMasterService && typeof ZcpMasterService.normalizeVariantGroups === 'function') {
+    var normalized = ZcpMasterService.normalizeVariantGroups(rawGroups);
+    if (Array.isArray(normalized)) {
+      return normalized.map(function (g, idx) {
+        return {
+          id: g.id || 'vg_' + (idx + 1),
+          name: g.name,
+          denganSisi: Boolean(g.denganSisi),
+          options: (g.options || []).map(function (o) {
+            return {
+              label: o.label,
+              imageUrl: normalizeProductImgUrl(o.imageUrl),
+              sisiList: g.denganSisi ? dedupeSides(o.sisiList) : []
+            };
+          })
+        };
+      });
+    }
+  }
+  if (!Array.isArray(rawGroups)) return [];
+  var foundActive = false;
+  return rawGroups
+    .map(function (vg, idx) {
+      var activeFlag = Boolean(vg && vg.denganSisi) && !foundActive;
+      var opts = Array.isArray(vg && vg.options)
+        ? vg.options.map(normalizeOptionItem).filter(function (o) {
+            return Boolean(o.label);
+          })
+        : [];
+      var name = String((vg && (vg.name || vg.namaGroup)) || '').trim();
+      if (name && opts.length && activeFlag) {
+        foundActive = true;
+      }
+      return {
+        id: String((vg && vg.id) || '').trim() || 'vg_' + (idx + 1),
+        name: name,
+        denganSisi: activeFlag,
+        options: opts.map(function (o) {
+          return {
+            label: o.label,
+            imageUrl: o.imageUrl,
+            sisiList: activeFlag ? o.sisiList : []
+          };
+        })
+      };
+    })
+    .filter(function (g) {
+      return Boolean(g.name && g.options.length);
+    });
+}
+
+function extractImagesList(item) {
+  var out = [];
+  var seen = {};
+  var push = function (u) {
+    var s = normalizeProductImgUrl(u);
+    if (s && !seen[s]) {
+      seen[s] = true;
+      out.push(s);
+    }
+  };
+  if (item && item.imageUrl) push(item.imageUrl);
+  if (item && Array.isArray(item.images)) {
+    item.images.forEach(push);
+  }
+  if (item && Array.isArray(item.variantGroups)) {
+    item.variantGroups.forEach(function (vg) {
+      var opts = Array.isArray(vg && vg.options) ? vg.options : [];
+      opts.forEach(function (opt) {
+        if (opt && typeof opt === 'object') {
+          push(opt.imageUrl || (opt.image && opt.image.image_url) || '');
+        }
+      });
+    });
+  }
+  if (item && Array.isArray(item.templateSisi)) {
+    item.templateSisi.forEach(function (tpl) {
+      if (tpl && tpl.imageUrl) {
+        push(tpl.imageUrl);
+      }
+    });
+  }
+  return out;
+}
+
 export default {
   name: 'PengaturanView',
   props: {
@@ -807,6 +1301,16 @@ export default {
     showCompletedInOperasional: {
       type: Boolean,
       default: true
+    },
+    gasUrl: {
+      type: String,
+      default: ''
+    },
+    produkList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
     },
     userProfile: {
       type: Object,
@@ -874,6 +1378,7 @@ export default {
     'drive-config-updated',
     'shopee-config-updated',
     'sync-shopee',
+    'produk-imported',
     'pesanan-cleared',
     'produk-cleared'
   ],
@@ -890,6 +1395,8 @@ export default {
       deletingAllProduk: false,
       selectedPageSize: this.defaultPageSize,
       showCompletedOperasional: this.showCompletedInOperasional !== false,
+      generalGasUrl: this.gasUrl || (this.shopeeConfig && this.shopeeConfig.gasUrl) || '',
+      savingGasUrl: false,
       savingSettings: false,
       savingOperasionalSetting: false,
       superadminName: (this.userProfile && this.userProfile.nama) || '',
@@ -927,7 +1434,21 @@ export default {
       showShopeeSecret: false,
       savingShopeeConfig: false,
       checkingShopeeStatus: false,
-      shopeeStatusBox: null
+      shopeeStatusBox: null,
+      exportingCatalog: false,
+      exportProgressText: '',
+      catalogModalOpen: false,
+      catalogLoading: false,
+      catalogImporting: false,
+      catalogError: '',
+      catalogItems: [],
+      catalogHasNext: false,
+      catalogNextOffset: 0,
+      gasAutoTriggerActive: null,
+      checkingGasTrigger: false,
+      togglingGasTrigger: false,
+      gasTriggerTarget: null,
+      gasTriggerError: ''
     };
   },
   watch: {
@@ -936,6 +1457,14 @@ export default {
     },
     showCompletedInOperasional: function (val) {
       this.showCompletedOperasional = val !== false;
+    },
+    gasUrl: function (val) {
+      this.generalGasUrl = val || '';
+    },
+    activeTab: function (val) {
+      if (val === 'shopee' && this.effectiveGasUrl) {
+        this.checkGasAutoTriggerStatus();
+      }
     },
     aiConfig: {
       deep: true,
@@ -970,6 +1499,9 @@ export default {
       handler: function (val) {
         if (val) {
           this.shopeeGasUrl = val.gasUrl || '';
+          if (!this.generalGasUrl && val.gasUrl) {
+            this.generalGasUrl = val.gasUrl;
+          }
           this.shopeeApiSecret = val.apiSecret || '';
           this.shopeeAutoSyncEnabled =
             typeof val.autoSyncEnabled === 'boolean' ? val.autoSyncEnabled : true;
@@ -990,6 +1522,18 @@ export default {
     }
   },
   computed: {
+    effectiveGasUrl: function () {
+      return (
+        (this.gasUrl || '').trim() ||
+        (this.generalGasUrl || '').trim() ||
+        (this.shopeeConfig && this.shopeeConfig.gasUrl ? String(this.shopeeConfig.gasUrl).trim() : '')
+      );
+    },
+    selectedCatalogCount: function () {
+      return this.catalogItems.filter(function (it) {
+        return it.selected;
+      }).length;
+    },
     pageOptions: function () {
       return [
         { value: 10, label: '10 baris', desc: 'Tampilan ringkas standar' },
@@ -1000,6 +1544,632 @@ export default {
     }
   },
   methods: {
+    saveGasUrl: async function () {
+      var cleanUrl = (this.generalGasUrl || '').trim();
+      if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+        this.$emit('notify', {
+          type: 'error',
+          message: 'URL Google Apps Script (GAS_URL) harus diawali http:// atau https://.'
+        });
+        return;
+      }
+      this.savingGasUrl = true;
+      try {
+        await ZcpSettingsService.updateSettings({ gasUrl: cleanUrl });
+        this.generalGasUrl = cleanUrl;
+        this.$emit('settings-updated', { gasUrl: cleanUrl });
+        this.$emit('notify', {
+          type: 'success',
+          message: cleanUrl
+            ? 'URL Google Apps Script (GAS_URL) berhasil disimpan.'
+            : 'URL Google Apps Script (GAS_URL) berhasil dikosongkan.'
+        });
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal menyimpan GAS_URL.'
+        });
+      } finally {
+        this.savingGasUrl = false;
+      }
+    },
+    checkGasAutoTriggerStatus: async function () {
+      if (!this.effectiveGasUrl) return;
+      this.checkingGasTrigger = true;
+      this.gasTriggerError = '';
+      try {
+        var st = await ZcpShopeeGatewayService.checkStatus({
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.gasAutoTriggerActive = Boolean(st && st.hasSyncTrigger);
+      } catch (err) {
+        this.gasTriggerError = (err && err.message) || 'Gagal memeriksa status trigger code.gs.';
+      } finally {
+        this.checkingGasTrigger = false;
+      }
+    },
+    setGasAutoTrigger: async function (enabled) {
+      if (!this.effectiveGasUrl || this.togglingGasTrigger) return;
+      this.togglingGasTrigger = true;
+      this.gasTriggerTarget = Boolean(enabled);
+      this.gasTriggerError = '';
+      try {
+        var res = await ZcpShopeeGatewayService.setAutoSyncTrigger(Boolean(enabled), {
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.gasAutoTriggerActive = Boolean(res && res.hasSyncTrigger);
+        this.$emit('notify', {
+          type: 'success',
+          message:
+            (res && res.message) ||
+            (this.gasAutoTriggerActive
+              ? 'Ambil pesanan otomatis di code.gs berhasil diaktifkan.'
+              : 'Ambil pesanan otomatis di code.gs berhasil dinonaktifkan.')
+        });
+      } catch (err) {
+        var msg = (err && err.message) || 'Gagal mengatur ambil pesanan otomatis di code.gs.';
+        if (msg.indexOf('tidak dikenali') !== -1) {
+          msg =
+            'Fungsi shopeeSetAutoSyncTrigger belum aktif di Web App code.gs. Deploy versi terbaru code.gs di Apps Script terlebih dahulu.';
+        }
+        this.gasTriggerError = msg;
+        this.$emit('notify', {
+          type: 'error',
+          message: msg
+        });
+      } finally {
+        this.togglingGasTrigger = false;
+        this.gasTriggerTarget = null;
+      }
+    },
+    formatRupiah: function (val) {
+      return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
+    },
+    getNormalizedVariantGroups: function (item) {
+      return normalizeVariantGroupsForDisplay(item && item.variantGroups);
+    },
+    getNormalizedTemplates: function (item) {
+      if (ZcpMasterService && ZcpMasterService.normalizeTemplateSisiList) {
+        return ZcpMasterService.normalizeTemplateSisiList(
+          item && item.templateSisi,
+          item && item.namaSisi,
+          item && item.denganSisi
+        );
+      }
+      return Array.isArray(item && item.templateSisi) ? item.templateSisi : [];
+    },
+    exportCatalogToFirestore: async function () {
+      if (this.exportingCatalog) return;
+      if (
+        !ZcpShopeeGatewayService ||
+        typeof ZcpShopeeGatewayService.exportCatalogToFirestore !== 'function'
+      ) {
+        this.$emit('notify', {
+          type: 'error',
+          message: 'Fungsi export katalog Shopee belum tersedia pada gateway service.'
+        });
+        return;
+      }
+
+      this.exportingCatalog = true;
+      this.exportProgressText = 'Memulai pengambilan katalog produk Shopee (halaman 1)...';
+
+      var offset = 0;
+      var pageNum = 0;
+      var maxPages = 30;
+      var totalCreated = 0;
+      var totalUpdated = 0;
+      var totalSkipped = 0;
+      var totalProcessed = 0;
+      var totalErrors = 0;
+
+      try {
+        while (pageNum < maxPages) {
+          pageNum += 1;
+          this.exportProgressText =
+            'Mengambil katalog produk Shopee halaman ' +
+            pageNum +
+            (totalProcessed > 0 ? ' (' + totalProcessed + ' produk sudah diproses)...' : '...');
+
+          var res = await ZcpShopeeGatewayService.exportCatalogToFirestore(
+            {
+              offset: offset,
+              pageSize: 30,
+              maxItems: 30,
+              itemStatus: 'NORMAL'
+            },
+            {
+              gasUrl: this.effectiveGasUrl,
+              apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+            }
+          );
+
+          var created = Number(res && (res.createdCount !== undefined ? res.createdCount : res.created)) || 0;
+          var updated = Number(res && (res.updatedCount !== undefined ? res.updatedCount : res.updated)) || 0;
+          var skipped = Number(res && res.skippedCount) || 0;
+          var errs = Array.isArray(res && res.errors) ? res.errors.length : 0;
+          var processed =
+            Number(
+              res &&
+                (res.totalFetched !== undefined
+                  ? res.totalFetched
+                  : res.processedCount !== undefined
+                    ? res.processedCount
+                    : res.exportedCount !== undefined
+                      ? res.exportedCount
+                      : created + updated + skipped)
+            ) || 0;
+
+          totalCreated += created;
+          totalUpdated += updated;
+          totalSkipped += skipped;
+          totalProcessed += processed;
+          totalErrors += errs;
+
+          var hasNext = Boolean(res && res.hasNextPage);
+          var nextOffset = Number(res && res.nextOffset) || 0;
+          if (!hasNext || nextOffset <= offset) {
+            break;
+          }
+          offset = nextOffset;
+        }
+
+        var summary =
+          'Ambil semua produk Shopee selesai: ' +
+          totalCreated +
+          ' produk baru, ' +
+          totalUpdated +
+          ' diperbarui' +
+          (totalSkipped > 0 ? ', ' + totalSkipped + ' dilewati' : '') +
+          ' (' +
+          totalProcessed +
+          ' diproses' +
+          (totalErrors > 0 ? ', ' + totalErrors + ' error' : '') +
+          ').';
+
+        this.exportProgressText = summary;
+        this.$emit('produk-imported');
+        this.$emit('notify', {
+          type: 'success',
+          message: summary
+        });
+      } catch (err) {
+        this.exportProgressText = '';
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal mengambil katalog produk Shopee.'
+        });
+      } finally {
+        this.exportingCatalog = false;
+      }
+    },
+    getCatalogActiveSisiGroup: function (cItem) {
+      if (!cItem || !Array.isArray(cItem.variantGroups)) return null;
+      for (var i = 0; i < cItem.variantGroups.length; i++) {
+        if (cItem.variantGroups[i].denganSisi) return cItem.variantGroups[i];
+      }
+      return null;
+    },
+    onCatalogGroupToggleSisi: function (cItem, vgIdx, isChecked) {
+      if (!cItem || !Array.isArray(cItem.variantGroups)) return;
+      var target = cItem.variantGroups[vgIdx];
+      if (!target) return;
+      if (isChecked) {
+        var prevActive = null;
+        cItem.variantGroups.forEach(function (g, idx) {
+          if (idx !== vgIdx && g.denganSisi) {
+            prevActive = g;
+            g.denganSisi = false;
+          }
+        });
+        target.denganSisi = true;
+        if (prevActive) {
+          this.$emit('notify', {
+            type: 'info',
+            message:
+              'Hanya 1 Nama Variant yang boleh mengaktifkan Dengan Sisi — dipindahkan ke ' +
+              target.name +
+              '.'
+          });
+        }
+      } else {
+        target.denganSisi = false;
+      }
+    },
+    applyCatalogBulkSidesToGroup: function (vg) {
+      if (!vg || !vg.denganSisi) return;
+      var raw = (vg.bulkSisiText || '').trim();
+      if (!raw) return;
+      (vg.options || []).forEach(function (opt) {
+        opt.sisiInputText = raw;
+      });
+      vg.bulkSisiText = '';
+    },
+    openCatalogModal: function () {
+      this.catalogModalOpen = true;
+      this.catalogError = '';
+      if (!this.catalogItems.length) {
+        this.fetchCatalogPage(0, false);
+      }
+    },
+    closeCatalogModal: function () {
+      if (this.catalogImporting) return;
+      this.catalogModalOpen = false;
+    },
+    fetchCatalogPage: async function (offset, append) {
+      this.catalogLoading = true;
+      this.catalogError = '';
+      try {
+        var res = await ZcpShopeeGatewayService.fetchCatalog(
+          {
+            offset: offset || 0,
+            pageSize: 20,
+            itemStatus: 'NORMAL'
+          },
+          {
+            gasUrl: this.effectiveGasUrl,
+            apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+          }
+        );
+        var self = this;
+        var mapped = (Array.isArray(res && res.items) ? res.items : []).map(function (it) {
+          var existingProd = self.produkList.find(function (p) {
+            return (
+              (Array.isArray(p.shopeeItemIds) && p.shopeeItemIds.indexOf(String(it.itemId)) !== -1) ||
+              (p.namaProduk || '').trim().toLowerCase() === (it.itemName || '').trim().toLowerCase()
+            );
+          });
+          var existingGroups = existingProd ? self.getNormalizedVariantGroups(existingProd) : [];
+
+          var rawNormGroups = normalizeVariantGroupsForDisplay(it.variantGroups);
+          var gallery = extractImagesList(it);
+          var models = Array.isArray(it.models) && it.models.length
+            ? it.models.map(function (md) {
+                var tv = Array.isArray(md.tierValues) ? md.tierValues : [];
+                var mdImg = String(md.imageUrl || '').trim();
+                if (!mdImg && rawNormGroups.length) {
+                  for (var gi = 0; gi < rawNormGroups.length; gi++) {
+                    var val =
+                      (md.variantAttributes && md.variantAttributes[rawNormGroups[gi].name]) ||
+                      tv[gi] ||
+                      '';
+                    if (!val) continue;
+                    var mo = rawNormGroups[gi].options.find(function (o) {
+                      return o.label.toLowerCase() === String(val).toLowerCase();
+                    });
+                    if (mo && mo.imageUrl) {
+                      mdImg = mo.imageUrl;
+                      break;
+                    }
+                  }
+                }
+                return {
+                  modelId: String(md.modelId || ''),
+                  modelName: String(md.modelName || 'Standar'),
+                  modelSku: String(md.modelSku || ''),
+                  imageUrl: normalizeProductImgUrl(mdImg),
+                  price: Number(md.price) > 0 ? Math.round(Number(md.price)) : 0,
+                  stock: Number(md.stock) > 0 ? Math.round(Number(md.stock)) : 0,
+                  tierValues: tv,
+                  variantAttributes:
+                    md.variantAttributes && typeof md.variantAttributes === 'object'
+                      ? md.variantAttributes
+                      : {}
+                };
+              })
+            : [
+                {
+                  modelId: '',
+                  modelName: 'Standar',
+                  modelSku: it.itemSku || '',
+                  imageUrl: gallery[0] || '',
+                  price: Number(it.price) > 0 ? Math.round(Number(it.price)) : 0,
+                  stock: Number(it.stock) > 0 ? Math.round(Number(it.stock)) : 0,
+                  tierValues: ['Standar'],
+                  variantAttributes: { Varian: 'Standar' }
+                }
+              ];
+
+          if (!rawNormGroups.length) {
+            rawNormGroups = [
+              {
+                id: 'vg_1',
+                name: 'Varian',
+                denganSisi: false,
+                options: models.map(function (md) {
+                  return {
+                    label: md.modelName,
+                    imageUrl: md.imageUrl || '',
+                    sisiList: []
+                  };
+                })
+              }
+            ];
+            models.forEach(function (md) {
+              if (!md.tierValues.length) md.tierValues = [md.modelName];
+              if (!Object.keys(md.variantAttributes).length) {
+                md.variantAttributes = { Varian: md.modelName };
+              }
+            });
+          }
+
+          var foundExistingSisi = false;
+          var previewGroups = rawNormGroups.map(function (vg, gIdx) {
+            var matchedExistingGrp = existingGroups.find(function (eg) {
+              return eg.name.toLowerCase() === vg.name.toLowerCase();
+            });
+            var groupDenganSisi = Boolean(matchedExistingGrp && matchedExistingGrp.denganSisi) && !foundExistingSisi;
+            if (groupDenganSisi) foundExistingSisi = true;
+
+            return {
+              id: vg.id || 'vg_' + (gIdx + 1),
+              name: vg.name,
+              denganSisi: groupDenganSisi,
+              bulkSisiText: '',
+              options: vg.options.map(function (o) {
+                var matchedExistingOpt = matchedExistingGrp
+                  ? matchedExistingGrp.options.find(function (eo) {
+                      return eo.label.toLowerCase() === o.label.toLowerCase();
+                    })
+                  : null;
+                var existingSides =
+                  groupDenganSisi && matchedExistingOpt && Array.isArray(matchedExistingOpt.sisiList)
+                    ? matchedExistingOpt.sisiList
+                    : [];
+                return {
+                  label: o.label,
+                  imageUrl: o.imageUrl || (matchedExistingOpt && matchedExistingOpt.imageUrl) || '',
+                  sisiInputText: existingSides.join(', ')
+                };
+              })
+            };
+          });
+
+          return {
+            itemId: String(it.itemId || ''),
+            itemName: String(it.itemName || ''),
+            itemSku: String(it.itemSku || ''),
+            imageUrl: gallery[0] || normalizeProductImgUrl(it.imageUrl || ''),
+            images: gallery,
+            variantGroups: previewGroups,
+            models: models,
+            alreadyInMaster: Boolean(existingProd),
+            existingProdId: existingProd ? existingProd.id : '',
+            selected: !existingProd,
+            showModels: false
+          };
+        });
+
+        this.catalogItems = append ? this.catalogItems.concat(mapped) : mapped;
+        this.catalogHasNext = Boolean(res && res.hasNextPage);
+        this.catalogNextOffset = Number(res && res.nextOffset) || 0;
+      } catch (err) {
+        this.catalogError =
+          (err && err.message) || 'Gagal mengambil katalog produk dari Shopee.';
+      } finally {
+        this.catalogLoading = false;
+      }
+    },
+    importSelectedCatalog: async function () {
+      if (this.catalogImporting) return;
+      var targets = this.catalogItems.filter(function (c) {
+        return c.selected;
+      });
+      if (!targets.length) return;
+
+      this.catalogError = '';
+      for (var i = 0; i < targets.length; i++) {
+        var tItem = targets[i];
+        var activeGrp = this.getCatalogActiveSisiGroup(tItem);
+        if (activeGrp) {
+          for (var oi = 0; oi < activeGrp.options.length; oi++) {
+            var opt = activeGrp.options[oi];
+            var sides = parseCommaList(opt.sisiInputText);
+            if (!sides.length) {
+              this.catalogError =
+                'Produk "' +
+                tItem.itemName +
+                '" (' +
+                activeGrp.name +
+                ' → ' +
+                opt.label +
+                ') wajib memiliki minimal 1 sisi sablon (atau matikan toggle Dengan Sisi grup tersebut).';
+              return;
+            }
+          }
+        }
+      }
+
+      this.catalogImporting = true;
+      var createdCount = 0;
+      var updatedCount = 0;
+      try {
+        for (var j = 0; j < targets.length; j++) {
+          var item = targets[j];
+          var foundSisi = false;
+          var cleanGroups = (item.variantGroups || []).map(function (vg, gIdx) {
+            var isSisi = Boolean(vg.denganSisi) && !foundSisi;
+            if (isSisi) foundSisi = true;
+            return {
+              id: vg.id || 'vg_' + (gIdx + 1),
+              name: vg.name,
+              denganSisi: isSisi,
+              options: (vg.options || []).map(function (opt) {
+                return {
+                  label: opt.label,
+                  imageUrl: opt.imageUrl || '',
+                  sisiList: isSisi ? parseCommaList(opt.sisiInputText) : []
+                };
+              })
+            };
+          });
+
+          var activeGroupIdx = cleanGroups.findIndex(function (g) {
+            return g.denganSisi;
+          });
+          var activeGroup = activeGroupIdx !== -1 ? cleanGroups[activeGroupIdx] : null;
+          var prodDenganSisi = Boolean(activeGroup);
+
+          var builtTpls = item.models.map(function (md, idx) {
+            var inheritedSides = [];
+            if (activeGroup) {
+              var val =
+                (md.variantAttributes && md.variantAttributes[activeGroup.name]) ||
+                (Array.isArray(md.tierValues) && md.tierValues[activeGroupIdx]) ||
+                md.modelName ||
+                '';
+              var matchedOpt = activeGroup.options.find(function (o) {
+                return o.label.toLowerCase() === String(val || '').trim().toLowerCase();
+              });
+              if (matchedOpt) {
+                inheritedSides = matchedOpt.sisiList.slice();
+              }
+            }
+            return {
+              id: 'tpl_sp_' + Date.now() + '_' + j + '_' + idx,
+              namaTemplate: md.modelName || 'Standar',
+              denganSisi: Boolean(prodDenganSisi && inheritedSides.length > 0),
+              sisiList: inheritedSides,
+              imageUrl: md.imageUrl || '',
+              variantAttributes: md.variantAttributes || {},
+              tierValues: Array.isArray(md.tierValues) ? md.tierValues : [],
+              modelSku: md.modelSku || '',
+              price: Number(md.price) || 0,
+              stock: Number(md.stock) || 0,
+              hppPerPcs: null,
+              shopeeModelIds: md.modelId ? [md.modelId] : [],
+              shopeeKeywords: [],
+              autoCreatedFromShopee: false
+            };
+          });
+
+          var existingProd = this.produkList.find(function (p) {
+            return (
+              (item.existingProdId && p.id === item.existingProdId) ||
+              (Array.isArray(p.shopeeItemIds) && p.shopeeItemIds.indexOf(item.itemId) !== -1)
+            );
+          });
+
+          if (existingProd) {
+            var mergedIds = Array.isArray(existingProd.shopeeItemIds)
+              ? existingProd.shopeeItemIds.slice()
+              : [];
+            if (item.itemId && mergedIds.indexOf(item.itemId) === -1) {
+              mergedIds.push(item.itemId);
+            }
+
+            var existingGallery = extractImagesList(existingProd);
+            var mergedImages = existingGallery.length ? existingGallery.slice() : [];
+            (item.images || []).forEach(function (img) {
+              if (img && mergedImages.indexOf(img) === -1) {
+                mergedImages.push(img);
+              }
+            });
+
+            var existingTpls = this.getNormalizedTemplates(existingProd);
+            var mergedTpls = existingTpls.slice();
+            builtTpls.forEach(function (bt) {
+              var foundIdx = mergedTpls.findIndex(function (et) {
+                var sameId =
+                  bt.shopeeModelIds.length &&
+                  Array.isArray(et.shopeeModelIds) &&
+                  et.shopeeModelIds.indexOf(bt.shopeeModelIds[0]) !== -1;
+                var sameName =
+                  (et.namaTemplate || '').trim().toLowerCase() ===
+                  (bt.namaTemplate || '').trim().toLowerCase();
+                return sameId || sameName;
+              });
+              if (foundIdx === -1) {
+                mergedTpls.push(bt);
+              } else {
+                var cur = mergedTpls[foundIdx];
+                var nextModelIds = Array.isArray(cur.shopeeModelIds)
+                  ? cur.shopeeModelIds.slice()
+                  : [];
+                if (bt.shopeeModelIds.length && nextModelIds.indexOf(bt.shopeeModelIds[0]) === -1) {
+                  nextModelIds.push(bt.shopeeModelIds[0]);
+                }
+                mergedTpls[foundIdx] = Object.assign({}, cur, {
+                  shopeeModelIds: nextModelIds,
+                  imageUrl: cur.imageUrl || bt.imageUrl || '',
+                  price: bt.price || cur.price || 0,
+                  stock: bt.stock || cur.stock || 0,
+                  denganSisi: prodDenganSisi ? bt.denganSisi : cur.denganSisi,
+                  sisiList: prodDenganSisi ? bt.sisiList : cur.sisiList,
+                  variantAttributes:
+                    Object.keys(cur.variantAttributes || {}).length > 0
+                      ? cur.variantAttributes
+                      : bt.variantAttributes,
+                  tierValues:
+                    Array.isArray(cur.tierValues) && cur.tierValues.length
+                      ? cur.tierValues
+                      : bt.tierValues,
+                  modelSku: cur.modelSku || bt.modelSku
+                });
+              }
+            });
+
+            var finalVariantGroups = cleanGroups.length
+              ? cleanGroups
+              : this.getNormalizedVariantGroups(existingProd);
+            var finalDenganSisi = finalVariantGroups.some(function (g) {
+              return g.denganSisi;
+            });
+
+            await ZcpMasterService.updateProduk(existingProd.id, {
+              namaProduk: existingProd.namaProduk,
+              kategoriId: existingProd.kategoriId || '',
+              namaKategori: existingProd.namaKategori || '',
+              imageUrl: existingProd.imageUrl || item.imageUrl || mergedImages[0] || '',
+              images: mergedImages,
+              denganSisi: finalDenganSisi,
+              variantGroups: finalVariantGroups,
+              hppDefault: Number(existingProd.hppDefault) || 0,
+              shopeeItemIds: mergedIds,
+              shopeeKeywords: existingProd.shopeeKeywords || [],
+              autoCreatedFromShopee: Boolean(existingProd.autoCreatedFromShopee),
+              templateSisi: mergedTpls
+            });
+            updatedCount += 1;
+          } else {
+            await ZcpMasterService.addProduk({
+              namaProduk: item.itemName,
+              kategoriId: '',
+              namaKategori: '',
+              imageUrl: item.imageUrl || '',
+              images: item.images || [],
+              denganSisi: prodDenganSisi,
+              variantGroups: cleanGroups,
+              hppDefault: 0,
+              shopeeItemIds: item.itemId ? [item.itemId] : [],
+              shopeeKeywords: [],
+              autoCreatedFromShopee: false,
+              templateSisi: builtTpls
+            });
+            createdCount += 1;
+          }
+        }
+
+        this.catalogModalOpen = false;
+        this.$emit('produk-imported');
+        this.$emit('notify', {
+          type: 'success',
+          message:
+            'Katalog Shopee diimpor: ' +
+            createdCount +
+            ' produk baru, ' +
+            updatedCount +
+            ' produk diperbarui.'
+        });
+      } catch (err) {
+        this.catalogError =
+          (err && err.message) || 'Gagal mengimpor katalog Shopee ke Master Produk.';
+      } finally {
+        this.catalogImporting = false;
+      }
+    },
     saveSettings: async function () {
       this.savingSettings = true;
       try {

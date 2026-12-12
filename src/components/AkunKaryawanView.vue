@@ -1,7 +1,7 @@
 <template>
 <div>
   <div class="kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Akun Terdaftar</div>
@@ -15,7 +15,7 @@
       <div class="kpi-footer">Dikelola khusus oleh Superadmin</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Akses Admin</div>
@@ -29,7 +29,7 @@
       <div class="kpi-footer">Akses penuh operasional, pesanan, sablon &amp; master</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Akses Karyawan</div>

@@ -678,7 +678,7 @@ textarea {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 24px 28px 16px;
+  padding: 12px 24px 88px 16px;
 }
 
 .top-navbar {
@@ -1403,7 +1403,7 @@ textarea {
 
   .main-wrapper {
     margin-left: 0;
-    padding: 12px 16px 24px;
+    padding: 12px 16px 80px;
   }
 
   .menu-toggle-btn {
@@ -5470,6 +5470,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 16px 20px 20px;
 }
 
 .jam-day-row {
@@ -5542,7 +5543,8 @@ textarea {
 }
 
 .helper-record-form {
-  margin-top: 4px;
+  margin-top: 0;
+  padding: 16px 20px 20px;
 }
 
 .helper-form-grid {
@@ -5557,16 +5559,23 @@ textarea {
   align-items: flex-end;
 }
 
+.gaji-helper-empty-note {
+  padding: 16px 20px 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
 .gaji-grand-summary {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-  padding: 16px 18px;
+  margin: 16px 20px 20px;
+  padding: 16px 20px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  background: var(--bg-surface-2);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+  background: linear-gradient(135deg, var(--bg-surface-2) 0%, rgba(22, 163, 74, 0.05) 100%);
 }
 
 .gaji-grand-item {
@@ -8044,4 +8053,253 @@ textarea {
     width: 100%;
     justify-content: space-between;
   }
+}
+
+/* =========================================================
+   Semantic Color System — KPI Cards, Nav Badges, Status Pills
+   ========================================================= */
+.kpi-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -6px rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="dark"] .kpi-card:hover {
+  box-shadow: 0 12px 26px -6px rgba(0, 0, 0, 0.45);
+}
+
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: transparent;
+}
+
+.kpi-card.kpi-blue::before {
+  background: linear-gradient(90deg, #3b82f6, #2563eb);
+}
+.kpi-card.kpi-blue .kpi-icon-box {
+  background: linear-gradient(195deg, #3b82f6 0%, #1d4ed8 100%);
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-blue .kpi-value {
+  color: #1d4ed8;
+}
+[data-theme="dark"] .kpi-card.kpi-blue .kpi-value {
+  color: #60a5fa;
+}
+
+.kpi-card.kpi-amber::before {
+  background: linear-gradient(90deg, #f59e0b, #d97706);
+}
+.kpi-card.kpi-amber .kpi-icon-box {
+  background: linear-gradient(195deg, #f59e0b 0%, #d97706 100%);
+  box-shadow: 0 6px 14px rgba(217, 119, 6, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-amber .kpi-value {
+  color: #b45309;
+}
+[data-theme="dark"] .kpi-card.kpi-amber .kpi-value {
+  color: #fbbf24;
+}
+
+.kpi-card.kpi-green::before {
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+}
+.kpi-card.kpi-green .kpi-icon-box {
+  background: linear-gradient(195deg, #22c55e 0%, #15803d 100%);
+  box-shadow: 0 6px 14px rgba(22, 163, 74, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-green .kpi-value {
+  color: #15803d;
+}
+[data-theme="dark"] .kpi-card.kpi-green .kpi-value {
+  color: #4ade80;
+}
+
+.kpi-card.kpi-purple::before {
+  background: linear-gradient(90deg, #a855f7, #7c3aed);
+}
+.kpi-card.kpi-purple .kpi-icon-box {
+  background: linear-gradient(195deg, #a855f7 0%, #6d28d9 100%);
+  box-shadow: 0 6px 14px rgba(124, 58, 237, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-purple .kpi-value {
+  color: #6d28d9;
+}
+[data-theme="dark"] .kpi-card.kpi-purple .kpi-value {
+  color: #c084fc;
+}
+
+.kpi-card.kpi-rose::before {
+  background: linear-gradient(90deg, #f43f5e, #dc2626);
+}
+.kpi-card.kpi-rose .kpi-icon-box {
+  background: linear-gradient(195deg, #f43f5e 0%, #dc2626 100%);
+  box-shadow: 0 6px 14px rgba(220, 38, 38, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-rose .kpi-value {
+  color: #dc2626;
+}
+[data-theme="dark"] .kpi-card.kpi-rose .kpi-value {
+  color: #fb7185;
+}
+
+.kpi-card.kpi-orange::before {
+  background: linear-gradient(90deg, #fb923c, #ea580c);
+}
+.kpi-card.kpi-orange .kpi-icon-box {
+  background: linear-gradient(195deg, #fb923c 0%, #ea580c 100%);
+  box-shadow: 0 6px 14px rgba(234, 88, 12, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-orange .kpi-value {
+  color: #c2410c;
+}
+[data-theme="dark"] .kpi-card.kpi-orange .kpi-value {
+  color: #fb923c;
+}
+
+.kpi-card.kpi-teal::before {
+  background: linear-gradient(90deg, #14b8a6, #0d9488);
+}
+.kpi-card.kpi-teal .kpi-icon-box {
+  background: linear-gradient(195deg, #14b8a6 0%, #0f766e 100%);
+  box-shadow: 0 6px 14px rgba(13, 148, 136, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-teal .kpi-value {
+  color: #0f766e;
+}
+[data-theme="dark"] .kpi-card.kpi-teal .kpi-value {
+  color: #2dd4bf;
+}
+
+.kpi-card.kpi-indigo::before {
+  background: linear-gradient(90deg, #6366f1, #4f46e5);
+}
+.kpi-card.kpi-indigo .kpi-icon-box {
+  background: linear-gradient(195deg, #6366f1 0%, #4338ca 100%);
+  box-shadow: 0 6px 14px rgba(79, 70, 229, 0.32);
+  color: #ffffff;
+}
+.kpi-card.kpi-indigo .kpi-value {
+  color: #4338ca;
+}
+[data-theme="dark"] .kpi-card.kpi-indigo .kpi-value {
+  color: #818cf8;
+}
+
+/* Sidebar Colored Badges */
+.nav-item:not(.active) .nav-badge-orange {
+  background: rgba(234, 88, 12, 0.12);
+  color: #c2410c;
+  border-color: rgba(234, 88, 12, 0.25);
+}
+.nav-item:not(.active) .nav-badge-amber {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.26);
+}
+.nav-item:not(.active) .nav-badge-purple {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.25);
+}
+.nav-item:not(.active) .nav-badge-green {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.25);
+}
+.nav-item:not(.active) .nav-badge-indigo {
+  background: rgba(79, 70, 229, 0.12);
+  color: #4338ca;
+  border-color: rgba(79, 70, 229, 0.25);
+}
+
+[data-theme="dark"] .nav-item:not(.active) .nav-badge-orange {
+  background: rgba(251, 146, 60, 0.16);
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.3);
+}
+[data-theme="dark"] .nav-item:not(.active) .nav-badge-amber {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+[data-theme="dark"] .nav-item:not(.active) .nav-badge-purple {
+  background: rgba(192, 132, 252, 0.16);
+  color: #d8b4fe;
+  border-color: rgba(192, 132, 252, 0.3);
+}
+[data-theme="dark"] .nav-item:not(.active) .nav-badge-green {
+  background: rgba(74, 222, 128, 0.16);
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.3);
+}
+[data-theme="dark"] .nav-item:not(.active) .nav-badge-indigo {
+  background: rgba(129, 140, 248, 0.16);
+  color: #a5b4fc;
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+/* Status Badge & Shopee Status Pill Polish */
+.status-badge.active {
+  border: 1px solid rgba(37, 99, 235, 0.24);
+}
+.status-badge.done {
+  border: 1px solid rgba(22, 163, 74, 0.24);
+}
+.status-badge.warn {
+  border: 1px solid rgba(217, 119, 6, 0.26);
+}
+.status-badge.danger {
+  border: 1px solid rgba(220, 38, 38, 0.26);
+}
+
+.shopee-status-pill.is-belum-diproses {
+  background: rgba(238, 77, 45, 0.12);
+  color: #d94322;
+  border-color: rgba(238, 77, 45, 0.3);
+}
+[data-theme="dark"] .shopee-status-pill.is-belum-diproses {
+  background: rgba(251, 113, 84, 0.18);
+  color: #fda492;
+  border-color: rgba(251, 113, 84, 0.35);
+}
+
+.shopee-status-pill.is-telah-diproses {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4f46e5;
+  border-color: rgba(99, 102, 241, 0.28);
+}
+[data-theme="dark"] .shopee-status-pill.is-telah-diproses {
+  background: rgba(129, 140, 248, 0.18);
+  color: #a5b4fc;
+  border-color: rgba(129, 140, 248, 0.35);
+}
+
+/* Dashboard Bar Analytics Gradient & Quick Status Rows */
+.bar-fill {
+  background: linear-gradient(90deg, #3b82f6 0%, #6366f1 100%);
+}
+
+.shopee-sync-summary-box {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
 }

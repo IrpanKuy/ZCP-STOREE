@@ -2,7 +2,7 @@
 <div>
   <!-- 3 KPI Sablon -->
   <div class="kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Batch Sablon</div>
@@ -16,7 +16,7 @@
       <div class="kpi-footer">Terhubung dengan data pesanan &amp; operasional</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-amber">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Dalam Proses</div>
@@ -30,7 +30,7 @@
       <div class="kpi-footer">Menunggu seluruh perulangan print selesai dicetak</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Sablon Selesai Print</div>

@@ -2,7 +2,7 @@
 <div>
   <!-- 4 KPI Gaji (mengikuti filter waktu) -->
   <div class="kpi-grid kpi-grid-4">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">{{ isSuperadmin ? 'Total Pengeluaran Gaji' : 'Total Gaji Saya' }}</div>
@@ -25,7 +25,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">{{ isSuperadmin ? 'Total Gaji Pokok' : 'Gaji Pokok Saya' }}</div>
@@ -47,7 +47,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">
@@ -85,7 +85,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-orange">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Bayaran Helper</div>
@@ -811,7 +811,7 @@
         </div>
       </div>
 
-      <div v-if="helperStatsList.length" class="table-container" style="margin-bottom: 16px;">
+      <div v-if="helperStatsList.length" class="table-container">
         <table class="data-table responsive-table">
           <thead>
             <tr>
@@ -835,7 +835,7 @@
           </tbody>
         </table>
       </div>
-      <div v-else class="form-hint" style="margin-bottom: 14px;">
+      <div v-else class="gaji-helper-empty-note">
         Belum ada catatan tugas helper pada periode {{ activeTimeRange.label }}.
       </div>
 

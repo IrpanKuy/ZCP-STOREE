@@ -2,7 +2,7 @@
 <div>
   <!-- 3 KPI Operasional -->
   <div class="kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-amber">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Belum Selesai</div>
@@ -21,7 +21,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-rose">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Perlu Prioritas (&le; 3 Hari)</div>
@@ -37,7 +37,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-green">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Pesanan Selesai</div>
@@ -1391,6 +1391,23 @@ function getOrderTimestampMs(order) {
   return isNaN(parsed) ? 0 : parsed;
 }
 
+var HIDDEN_SHOPEE_TABS = {
+  'dibatalkan': true,
+  'menunggu konfirmasi': true
+};
+
+var SHOPEE_TAB_PRIORITY = {
+  'pesanan belum diproses': 1,
+  'belum diproses': 1,
+  'telah diproses': 2,
+  'perlu dikirim': 3,
+  'diproses': 4,
+  'dikirim': 5,
+  'selesai': 6,
+  'belum bayar': 7,
+  'pengembalian': 8
+};
+
 export default {
   name: 'OperasionalView',
   props: {
@@ -1642,10 +1659,18 @@ export default {
       var map = {};
       var names = [];
       (this.statusShopeeList || []).forEach(function (st) {
-        if (st && st.namaStatus && !map[st.namaStatus]) {
-          map[st.namaStatus] = true;
-          names.push(st.namaStatus);
+        var nm = st && st.namaStatus ? String(st.namaStatus).trim() : '';
+        var low = nm.toLowerCase();
+        if (nm && !HIDDEN_SHOPEE_TABS[low] && !map[low]) {
+          map[low] = true;
+          names.push(nm);
         }
+      });
+      names.sort(function (a, b) {
+        var pa = SHOPEE_TAB_PRIORITY[a.toLowerCase()] || 50;
+        var pb = SHOPEE_TAB_PRIORITY[b.toLowerCase()] || 50;
+        if (pa !== pb) return pa - pb;
+        return a.localeCompare(b, 'id-ID');
       });
       return names;
     },
@@ -2187,8 +2212,15 @@ export default {
     getShopeeStatusPillClass: function (statusName) {
       var s = String(statusName || '').trim().toLowerCase();
       if (!s) return 'is-default';
-      if (s.indexOf('perlu dikirim') !== -1 || s.indexOf('ready_to_ship') !== -1) {
-        return 'is-perlu-dikirim';
+      if (
+        s.indexOf('belum diproses') !== -1 ||
+        s.indexOf('perlu dikirim') !== -1 ||
+        s.indexOf('ready_to_ship') !== -1
+      ) {
+        return 'is-belum-diproses';
+      }
+      if (s.indexOf('telah diproses') !== -1) {
+        return 'is-telah-diproses';
       }
       if (s.indexOf('diproses') !== -1 || s.indexOf('proses') !== -1 || s.indexOf('processed') !== -1) {
         return 'is-diproses';

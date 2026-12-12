@@ -22,8 +22,6 @@ const firebaseConfig = {
 };
 
 var DEFAULT_DRIVE_ROOT_FOLDER = 'ZCP_STORE_FILES';
-var GAS_URL =
-  'https://script.google.com/macros/s/AKfycbwhZ1gSjbn1N_JoBb0WVNwC8oJmmwHAVwL6xRjSCL9NBpWxTCmb3oZHX0qyUF6JJXcJdQ/exec';
 var runtimeDriveConfig = {
   clientId: '',
   clientSecret: '',
@@ -124,4 +122,4 @@ export const ZcpDriveConfig = {
   }
 };
 
-export { firebase, GAS_URL };
+export { firebase };

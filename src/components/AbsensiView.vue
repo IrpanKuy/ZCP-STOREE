@@ -23,7 +23,7 @@
     </div>
 
     <div class="kpi-grid" style="margin-bottom: 16px;">
-      <div class="kpi-card">
+      <div class="kpi-card kpi-green">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">{{ isWeeklyUser ? 'Minggu Masuk' : 'Hari Masuk' }}</div>
@@ -37,7 +37,7 @@
         <div class="kpi-footer">Periode yang tampil saat ini</div>
       </div>
 
-      <div class="kpi-card">
+      <div class="kpi-card kpi-amber">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Izin</div>
@@ -51,7 +51,7 @@
         <div class="kpi-footer">Langsung aktif tanpa persetujuan Superadmin</div>
       </div>
 
-      <div class="kpi-card">
+      <div class="kpi-card kpi-rose">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Tidak Masuk</div>
@@ -326,7 +326,7 @@
   <!-- ==================== MODE SUPERADMIN ==================== -->
   <template v-else>
     <div class="kpi-grid kpi-grid-4">
-      <div class="kpi-card">
+      <div class="kpi-card kpi-blue">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Karyawan Aktif</div>
@@ -342,7 +342,7 @@
         </div>
       </div>
 
-      <div class="kpi-card">
+      <div class="kpi-card kpi-rose">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Tidak Masuk ({{ isCurrentWeekSelected ? 'Minggu Ini' : filterWeek }})</div>
@@ -356,7 +356,7 @@
         <div class="kpi-footer">{{ activeWeekLabel }}</div>
       </div>
 
-      <div class="kpi-card">
+      <div class="kpi-card kpi-amber">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Izin ({{ isCurrentWeekSelected ? 'Minggu Ini' : filterWeek }})</div>
@@ -370,7 +370,7 @@
         <div class="kpi-footer">Langsung tercatat tanpa persetujuan</div>
       </div>
 
-      <div class="kpi-card">
+      <div class="kpi-card kpi-purple">
         <div class="kpi-top">
           <div>
             <div class="kpi-label">Catatan Absen / Koreksi</div>

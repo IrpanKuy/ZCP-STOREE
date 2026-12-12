@@ -260,29 +260,66 @@ export const ZcpStatsService = {
         : null;
 
     var results = await Promise.all([
-      runAggregation('pesanan', null, null),
-      runAggregation('pesanan', [{ field: 'statusSelesai', op: 'EQUAL', value: false }], null),
+      runAggregation('pesanan', [{ field: 'namaStatusShopee', op: 'EQUAL', value: 'Telah Diproses' }], null),
+      runAggregation(
+        'pesanan',
+        [
+          { field: 'statusSelesai', op: 'EQUAL', value: false },
+          { field: 'namaStatusShopee', op: 'EQUAL', value: 'Telah Diproses' }
+        ],
+        null
+      ),
       runAggregation('sablon', [{ field: 'statusSelesai', op: 'EQUAL', value: false }], null),
-      this.fetchMasterCounts(),
       isSuper ? runAggregation('users', null, null) : Promise.resolve({ count: 0 }),
       reqFilters ? runAggregation('kontribusi_requests', reqFilters, null) : Promise.resolve({ count: 0 })
     ]);
 
-    var master = results[3] || {};
+    var pesananTelahDiprosesCount =
+      results[0] && typeof results[0].count === 'number' ? results[0].count : null;
+    var activeTelahDiprosesCount =
+      results[1] && typeof results[1].count === 'number' ? results[1].count : null;
+
+    if (pesananTelahDiprosesCount === null || activeTelahDiprosesCount === null) {
+      try {
+        var db = ZcpFirebase && ZcpFirebase.getDb();
+        if (db) {
+          var q = db.collection('pesanan').where('namaStatusShopee', '==', 'Telah Diproses');
+          var snap;
+          try {
+            snap = await q.get({ source: 'server' });
+          } catch (srcErr) {
+            snap = await q.get();
+          }
+          var totalProcessed = snap.docs.length;
+          var activeProcessed = 0;
+          snap.docs.forEach(function (doc) {
+            var data = doc.data() || {};
+            if (data.statusSelesai !== true) {
+              activeProcessed += 1;
+            }
+          });
+          if (pesananTelahDiprosesCount === null) pesananTelahDiprosesCount = totalProcessed;
+          if (activeTelahDiprosesCount === null) activeTelahDiprosesCount = activeProcessed;
+        }
+      } catch (fbErr) {
+        // Abaikan jika fallback gagal
+      }
+    }
+
     return {
-      pesananCount: results[0] && typeof results[0].count === 'number' ? results[0].count : 0,
-      activePesananCount: results[1] && typeof results[1].count === 'number' ? results[1].count : 0,
+      pesananCount: typeof pesananTelahDiprosesCount === 'number' ? pesananTelahDiprosesCount : 0,
+      activePesananCount: typeof activeTelahDiprosesCount === 'number' ? activeTelahDiprosesCount : 0,
       sablonCount: results[2] && typeof results[2].count === 'number' ? results[2].count : 0,
-      produkCount: typeof master.produkCount === 'number' ? master.produkCount : 0,
-      kategoriCount: typeof master.kategoriCount === 'number' ? master.kategoriCount : 0,
-      expedisiCount: typeof master.expedisiCount === 'number' ? master.expedisiCount : 0,
-      asalPesananCount: typeof master.asalPesananCount === 'number' ? master.asalPesananCount : 0,
-      statusShopeeCount: typeof master.statusShopeeCount === 'number' ? master.statusShopeeCount : 0,
-      groupSablonCount: typeof master.groupSablonCount === 'number' ? master.groupSablonCount : 0,
-      helperCount: typeof master.helperCount === 'number' ? master.helperCount : 0,
-      tugasHelperCount: typeof master.tugasHelperCount === 'number' ? master.tugasHelperCount : 0,
-      usersCount: results[4] && typeof results[4].count === 'number' ? results[4].count : 0,
-      boronganBadgeCount: results[5] && typeof results[5].count === 'number' ? results[5].count : 0
+      produkCount: 0,
+      kategoriCount: 0,
+      expedisiCount: 0,
+      asalPesananCount: 0,
+      statusShopeeCount: 0,
+      groupSablonCount: 0,
+      helperCount: 0,
+      tugasHelperCount: 0,
+      usersCount: results[3] && typeof results[3].count === 'number' ? results[3].count : 0,
+      boronganBadgeCount: results[4] && typeof results[4].count === 'number' ? results[4].count : 0
     };
   },
 

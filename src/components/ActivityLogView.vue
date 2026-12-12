@@ -1,7 +1,7 @@
 <template>
 <div>
   <div class="kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-indigo">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Log Tercatat</div>
@@ -15,7 +15,7 @@
       <div class="kpi-footer">Dimuat saat menu dibuka (hemat kuota Firestore)</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-teal">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Aktivitas Hari Ini</div>
@@ -29,7 +29,7 @@
       <div class="kpi-footer">Perubahan data &amp; status sepanjang hari ini</div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Akun Beraktivitas</div>

@@ -1,7 +1,7 @@
 <template>
 <div>
   <div class="kpi-grid kpi-grid-4">
-    <div class="kpi-card">
+    <div class="kpi-card kpi-blue">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Produk</div>
@@ -17,7 +17,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-purple">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Template Sisi</div>
@@ -37,7 +37,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-teal">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Total Expedisi</div>
@@ -53,7 +53,7 @@
       </div>
     </div>
 
-    <div class="kpi-card">
+    <div class="kpi-card kpi-orange">
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Asal Pesanan</div>

@@ -20,7 +20,7 @@
     <div
       v-if="!helperList.length || !tugasHelperList.length"
       class="alert alert-warning"
-      style="margin-bottom: 0;"
+      style="margin: 16px 20px 20px;"
     >
       <span class="material-symbols-rounded">info</span>
       <div>
