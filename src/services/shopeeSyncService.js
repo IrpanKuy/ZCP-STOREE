@@ -48,6 +48,21 @@ function formatYmdJakarta(unixSec) {
   }
 }
 
+function computeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days) {
+  if (
+    ZcpPesananService &&
+    typeof ZcpPesananService.computeDeadlineAfterDaysYmd === 'function'
+  ) {
+    return ZcpPesananService.computeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days);
+  }
+  var obj = docOrOrder && typeof docOrOrder === 'object' ? docOrOrder : {};
+  var addDays = Number(days) > 0 ? Number(days) : 9;
+  var baseSec =
+    Number(obj.create_time || obj.shopeeCreateTime || 0) ||
+    Math.floor(Number(fallbackSec) || Date.now() / 1000);
+  return formatYmdJakarta(baseSec + addDays * 86400);
+}
+
 function flattenTemplateSides(templates) {
   var all = [];
   (templates || []).forEach(function (t) {
@@ -499,6 +514,7 @@ async function runClientFallbackSync(options) {
   var stats = {
     createdCount: 0,
     updatedCount: 0,
+    deadlineUpdatedCount: 0,
     skippedCount: 0,
     mastersCreated: 0,
     templatesCreated: 0,
@@ -564,14 +580,27 @@ async function runClientFallbackSync(options) {
     newOrders.push(candidate);
   }
 
+  var deadlinePatchedIds = {};
+
   // Quota optimization: skip loading master_* collections completely if 0 new orders AND 0 tracked status updates
   if (newOrders.length === 0 && trackedStatusUpdates.length === 0) {
+    try {
+      if (typeof ZcpPesananService.backfillMissingDeadlines9Days === 'function') {
+        stats.deadlineUpdatedCount += await ZcpPesananService.backfillMissingDeadlines9Days(300);
+      }
+    } catch (bdErr) {
+      // Abaikan jika gagal backfill deadline
+    }
     var isManualSync =
       String(opts.source || '').indexOf('manual') !== -1 || Boolean(opts.fullSync);
     var lastSyncSec = Number(syncState && syncState.lastSyncTimeSec) || 0;
-    if (orders.length > 0 || isManualSync || nowSec - lastSyncSec >= 600) {
+    if (orders.length > 0 || stats.deadlineUpdatedCount > 0 || isManualSync || nowSec - lastSyncSec >= 600) {
       var skippedSummary =
-        'Selesai: 0 baru, 0 diperbarui, ' + stats.skippedCount + ' dilewati';
+        'Selesai: 0 baru, 0 diperbarui' +
+        (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline +9 hari diisi' : '') +
+        ', ' +
+        stats.skippedCount +
+        ' dilewati';
       await ZcpSettingsService.updateShopeeSyncState({
         lastSyncTimeSec: (fetched && fetched.serverTimeSec) || nowSec,
         lastSyncAt: new Date().toISOString(),
@@ -622,6 +651,11 @@ async function runClientFallbackSync(options) {
       shopeeUpdateTime: Number(latOrd.update_time) || exOrd.shopeeUpdateTime || nowSec,
       shopeeSyncedAt: ZcpFirebase.serverTimestamp()
     };
+    if (!String(exOrd.tanggalDeadline || '').trim()) {
+      patch.tanggalDeadline = computeDeadlineAfterDaysYmd(latOrd || exOrd, nowSec, 9);
+      deadlinePatchedIds[exOrd.id] = true;
+      stats.deadlineUpdatedCount += 1;
+    }
 
     var updEscrow = escrowMap[latSn] || null;
     if (latCode === 'CANCELLED' || updEscrow) {
@@ -768,8 +802,7 @@ async function runClientFallbackSync(options) {
         'Pembeli Shopee',
       150
     );
-    var deadlineYmd =
-      autoSetDeadline && order.ship_by_date ? formatYmdJakarta(order.ship_by_date) : '';
+    var deadlineYmd = computeDeadlineAfterDaysYmd(order, nowSec, 9);
     var sumItemsAmount = cleanItems.reduce(function (sum, it) {
       return sum + (Number(it.totalHargaItem) || 0);
     }, 0);
@@ -812,12 +845,25 @@ async function runClientFallbackSync(options) {
     stats.createdCount += 1;
   }
 
+  try {
+    if (typeof ZcpPesananService.backfillMissingDeadlines9Days === 'function') {
+      stats.deadlineUpdatedCount += await ZcpPesananService.backfillMissingDeadlines9Days(
+        300,
+        deadlinePatchedIds
+      );
+    }
+  } catch (bdErr2) {
+    // Abaikan jika gagal backfill deadline
+  }
+
   var summaryText =
     'Selesai: ' +
     stats.createdCount +
     ' baru, ' +
     stats.updatedCount +
-    ' diperbarui, ' +
+    ' diperbarui' +
+    (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline +9 hari diisi' : '') +
+    ', ' +
     stats.skippedCount +
     ' dilewati' +
     (stats.mastersCreated || stats.templatesCreated

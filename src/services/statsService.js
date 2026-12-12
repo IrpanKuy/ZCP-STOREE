@@ -170,31 +170,104 @@ export const ZcpStatsService = {
           { field: 'tanggalDeadline', op: 'EQUAL', value: '' }
         ],
         null
-      )
+      ),
+      runAggregation('pesanan', [{ field: 'statusSelesai', op: 'EQUAL', value: false }], null)
     ]);
 
     var totalRes = results[0];
-    var activeRes = results[1];
+    var activeSumRes = results[1];
     var doneRes = results[2];
+    var overdueRes = results[3];
+    var urgentRes = results[4];
+    var unscheduledRes = results[5];
+    var activeCountOnlyRes = results[6];
 
     var totalPesanan = totalRes && typeof totalRes.count === 'number' ? totalRes.count : null;
-    var activePesanan = activeRes && typeof activeRes.count === 'number' ? activeRes.count : null;
+    var totalPcs = totalRes && typeof totalRes.sum === 'number' ? totalRes.sum : null;
+    var activePesanan =
+      activeSumRes && typeof activeSumRes.count === 'number'
+        ? activeSumRes.count
+        : activeCountOnlyRes && typeof activeCountOnlyRes.count === 'number'
+          ? activeCountOnlyRes.count
+          : null;
+    var activePcs =
+      activeSumRes && typeof activeSumRes.sum === 'number' ? activeSumRes.sum : null;
     var donePesanan =
       doneRes && typeof doneRes.count === 'number'
         ? doneRes.count
         : totalPesanan !== null && activePesanan !== null
           ? Math.max(0, totalPesanan - activePesanan)
           : null;
+    var overduePesanan =
+      overdueRes && typeof overdueRes.count === 'number' ? overdueRes.count : null;
+    var urgentPesanan =
+      urgentRes && typeof urgentRes.count === 'number' ? urgentRes.count : null;
+    var unscheduledPesanan =
+      unscheduledRes && typeof unscheduledRes.count === 'number' ? unscheduledRes.count : null;
+
+    // Fallback bila query gabungan statusSelesai == false + tanggalDeadline/jumlahProduk belum memiliki composite index
+    if (
+      activePesanan === null ||
+      activePcs === null ||
+      overduePesanan === null ||
+      urgentPesanan === null ||
+      unscheduledPesanan === null
+    ) {
+      try {
+        var db = ZcpFirebase && ZcpFirebase.getDb();
+        if (db) {
+          var q = db.collection('pesanan').where('statusSelesai', '==', false);
+          var snap;
+          try {
+            snap = await q.get({ source: 'server' });
+          } catch (srcErr) {
+            snap = await q.get();
+          }
+          var fbActiveCount = snap.docs.length;
+          var fbActivePcs = 0;
+          var fbOverdue = 0;
+          var fbUrgent = 0;
+          var fbUnscheduled = 0;
+
+          snap.docs.forEach(function (doc) {
+            var data = doc.data() || {};
+            fbActivePcs += Number(data.jumlahProduk) || 0;
+            var td = String(data.tanggalDeadline || '').trim();
+            if (!td) {
+              fbUnscheduled += 1;
+            } else {
+              if (td < todayYmd) {
+                fbOverdue += 1;
+              }
+              if (td <= plus3Ymd) {
+                fbUrgent += 1;
+              }
+            }
+          });
+
+          if (activePesanan === null) activePesanan = fbActiveCount;
+          if (activePcs === null) activePcs = fbActivePcs;
+          if (donePesanan === null && totalPesanan !== null) {
+            donePesanan = Math.max(0, totalPesanan - activePesanan);
+          }
+          if (overduePesanan === null) overduePesanan = fbOverdue;
+          if (urgentPesanan === null) urgentPesanan = fbUrgent;
+          if (unscheduledPesanan === null) unscheduledPesanan = fbUnscheduled;
+        }
+      } catch (fbErr) {
+        // Abaikan jika fallback gagal
+      }
+    }
 
     return {
       totalPesanan: totalPesanan,
       activePesanan: activePesanan,
       donePesanan: donePesanan,
-      totalPcs: totalRes && typeof totalRes.sum === 'number' ? totalRes.sum : null,
-      activePcs: activeRes && typeof activeRes.sum === 'number' ? activeRes.sum : null,
-      overduePesanan: results[3] && typeof results[3].count === 'number' ? results[3].count : null,
-      urgentPesanan: results[4] && typeof results[4].count === 'number' ? results[4].count : null,
-      unscheduledPesanan: results[5] && typeof results[5].count === 'number' ? results[5].count : null
+      totalPcs: totalPcs,
+      activePcs: activePcs,
+      overduePesanan: overduePesanan,
+      urgentPesanan: urgentPesanan,
+      unscheduledPesanan: unscheduledPesanan
     };
   },
 

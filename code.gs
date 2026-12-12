@@ -3336,6 +3336,99 @@ function fsFindTrackedPendingShopeeOrders(limitCount) {
   return out;
 }
 
+/**
+ * Mencari pesanan di Firestore yang belum memiliki `tanggalDeadline` ("Selesai Sebelum").
+ */
+function fsFindPesananMissingDeadline(limitCount) {
+  var maxLimit = Math.min(300, Math.max(1, Number(limitCount) || 300));
+  var res = fsRequest("post", ":runQuery", {
+    structuredQuery: {
+      from: [{ collectionId: "pesanan" }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: "tanggalDeadline" },
+          op: "EQUAL",
+          value: { stringValue: "" },
+        },
+      },
+      limit: maxLimit,
+    },
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(
+      "Firestore query pesanan tanpa deadline gagal (" +
+        res.status +
+        "): " +
+        res.rawText,
+    );
+  }
+  var out = [];
+  var rows = Array.isArray(res.data) ? res.data : [];
+  for (var r = 0; r < rows.length; r++) {
+    if (rows[r] && rows[r].document) {
+      var docObj = fsFromDoc(rows[r].document);
+      if (docObj && docObj.id) {
+        out.push(docObj);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Memperbarui field `tanggalDeadline` (+9 hari) secara batch (Fallback ke fsSetDoc jika batch gagal).
+ */
+function fsPatchPesananDeadlinesBatch(entries) {
+  var list = Array.isArray(entries) ? entries : [];
+  if (!list.length) return 0;
+  var cfg = getFirebaseServiceConfig();
+  var updated = 0;
+  var ts = fsTimestamp();
+
+  for (var start = 0; start < list.length; start += 200) {
+    var chunk = list.slice(start, start + 200);
+    var writes = [];
+    for (var i = 0; i < chunk.length; i++) {
+      var entry = chunk[i];
+      if (!entry || !entry.id || !entry.tanggalDeadline) continue;
+      writes.push({
+        update: {
+          name:
+            "projects/" +
+            cfg.projectId +
+            "/databases/(default)/documents/pesanan/" +
+            entry.id,
+          fields: fsToFields({
+            tanggalDeadline: entry.tanggalDeadline,
+            updatedAt: ts,
+          }),
+        },
+        updateMask: {
+          fieldPaths: ["tanggalDeadline", "updatedAt"],
+        },
+      });
+    }
+    if (!writes.length) continue;
+
+    var res = fsRequest("post", ":commit", { writes: writes });
+    if (res.status >= 200 && res.status < 300) {
+      updated += writes.length;
+    } else {
+      for (var j = 0; j < chunk.length; j++) {
+        var fb = chunk[j];
+        if (!fb || !fb.id || !fb.tanggalDeadline) continue;
+        fsSetDoc(
+          "pesanan/" + fb.id,
+          { tanggalDeadline: fb.tanggalDeadline, updatedAt: ts },
+          ["tanggalDeadline", "updatedAt"],
+        );
+        updated += 1;
+      }
+    }
+  }
+  return updated;
+}
+
 /* =====================================================================
  * ENGINE SINKRONISASI SHOPEE -> FIRESTORE (4-TIER AUTO-MATCH & PROFIT)
  * ===================================================================== */
@@ -4467,6 +4560,44 @@ function spFormatYmdJakarta(unixSec) {
   );
 }
 
+function spExtractFirstOrderSec(docOrOrder, fallbackSec) {
+  var obj = docOrOrder && typeof docOrOrder === "object" ? docOrOrder : {};
+  var cTime = Number(obj.create_time || obj.shopeeCreateTime || 0);
+  if (isFinite(cTime) && cTime > 0) {
+    return Math.floor(cTime);
+  }
+  if (obj.createdAt) {
+    var ms = 0;
+    if (typeof obj.createdAt === "string") {
+      var parsedMs = Date.parse(obj.createdAt);
+      if (!isNaN(parsedMs) && parsedMs > 0) ms = parsedMs;
+    } else if (typeof obj.createdAt === "number" && obj.createdAt > 0) {
+      ms = obj.createdAt;
+    } else if (typeof obj.createdAt.toMillis === "function") {
+      ms = obj.createdAt.toMillis();
+    } else if (obj.createdAt instanceof Date) {
+      ms = obj.createdAt.getTime();
+    }
+    if (ms > 0) {
+      return Math.floor(ms / 1000);
+    }
+  }
+  var tm = String(obj.tanggalMulai || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(tm)) {
+    var tmMs = Date.parse(tm + "T00:00:00+07:00");
+    if (!isNaN(tmMs) && tmMs > 0) {
+      return Math.floor(tmMs / 1000);
+    }
+  }
+  return Math.floor(Number(fallbackSec) || Date.now() / 1000);
+}
+
+function spComputeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days) {
+  var addDays = Number(days) > 0 ? Number(days) : 9;
+  var baseSec = spExtractFirstOrderSec(docOrOrder, fallbackSec);
+  return spFormatYmdJakarta(baseSec + addDays * 86400);
+}
+
 function spBuildOrderSideProgress(namaSisi) {
   var map = {};
   for (var i = 0; i < (namaSisi || []).length; i++) {
@@ -4575,6 +4706,7 @@ function syncShopeeOrdersToFirestore(options) {
     var stats = {
       createdCount: 0,
       updatedCount: 0,
+      deadlineUpdatedCount: 0,
       skippedCount: 0,
       mastersCreated: 0,
       templatesCreated: 0,
@@ -4947,10 +5079,7 @@ function syncShopeeOrdersToFirestore(options) {
             "Pembeli Shopee",
           150,
         );
-        var deadlineYmd =
-          autoSetDeadline && order.ship_by_date
-            ? spFormatYmdJakarta(order.ship_by_date)
-            : "";
+        var deadlineYmd = spComputeDeadlineAfterDaysYmd(order, nowSec, 9);
         var totalAmountVal = Math.max(
           0,
           Math.round(Number(order.total_amount) || sumOfTotalHargaItem),
@@ -5026,13 +5155,15 @@ function syncShopeeOrdersToFirestore(options) {
         newOrderDoc.searchTokens = searchIdx.searchTokens;
 
         var createdDoc = fsCreateDoc("pesanan", newOrderDoc);
-        existingMap[sn] = createdDoc || { id: sn };
+        existingMap[sn] = createdDoc || { id: sn, tanggalDeadline: deadlineYmd };
         stats.createdCount += 1;
       }
     }
 
-    // 6. Perbarui HANYA field status & finansial Shopee untuk pesanan terlacak yang statusnya berubah.
+    // 6. Perbarui HANYA field status & finansial Shopee untuk pesanan terlacak yang statusnya berubah
+    // (dan sekalian isi `tanggalDeadline` 9 hari jika pesanan tersebut belum punya deadline).
     // KRITIS (Req #2): JANGAN PERNAH mengubah statusSelesai, completedAt, completedByUid, completedByName, atau kontribusi!
+    var deadlinePatchedIds = {};
     if (trackedUpdatesToApply.length > 0) {
       if (!masterCache) {
         masterCache = {
@@ -5097,6 +5228,17 @@ function syncShopeeOrdersToFirestore(options) {
           "updatedAt",
         ];
 
+        if (!String(existingOrderDoc.tanggalDeadline || "").trim()) {
+          statusPatchPayload.tanggalDeadline = spComputeDeadlineAfterDaysYmd(
+            upd.latestOrder || existingOrderDoc,
+            nowSec,
+            9,
+          );
+          statusPatchMask.push("tanggalDeadline");
+          deadlinePatchedIds[existingOrderDoc.id] = true;
+          stats.deadlineUpdatedCount += 1;
+        }
+
         fsSetDoc(
           "pesanan/" + existingOrderDoc.id,
           statusPatchPayload,
@@ -5106,12 +5248,60 @@ function syncShopeeOrdersToFirestore(options) {
       }
     }
 
+    // 7. Pastikan pesanan lama / yang belum memiliki `tanggalDeadline` ikut diperbarui otomatis (+9 hari)
+    var missingDeadlineEntries = [];
+    var seenMissingDeadlineId = {};
+    function queueMissingDeadlineDoc(docObj) {
+      if (!docObj || !docObj.id) return;
+      if (deadlinePatchedIds[docObj.id] || seenMissingDeadlineId[docObj.id]) return;
+      if (String(docObj.tanggalDeadline || "").trim()) return;
+      seenMissingDeadlineId[docObj.id] = true;
+      var snKey = docObj.shopeeOrderSn ? String(docObj.shopeeOrderSn).trim() : "";
+      var freshSrc = snKey && freshOrderBySn[snKey] ? freshOrderBySn[snKey] : null;
+      var ymd = spComputeDeadlineAfterDaysYmd(freshSrc || docObj, nowSec, 9);
+      if (ymd) {
+        missingDeadlineEntries.push({ id: docObj.id, tanggalDeadline: ymd });
+      }
+    }
+
+    for (var tmIdx = 0; tmIdx < trackedOrders.length; tmIdx++) {
+      queueMissingDeadlineDoc(trackedOrders[tmIdx]);
+    }
+    var exMapKeys = Object.keys(existingMap);
+    for (var emIdx = 0; emIdx < exMapKeys.length; emIdx++) {
+      var emDoc = existingMap[exMapKeys[emIdx]];
+      if (emDoc && emDoc.namaPemesan !== undefined) {
+        queueMissingDeadlineDoc(emDoc);
+      }
+    }
+    try {
+      var dbMissingDocs = fsFindPesananMissingDeadline(300);
+      for (var dmIdx = 0; dmIdx < dbMissingDocs.length; dmIdx++) {
+        queueMissingDeadlineDoc(dbMissingDocs[dmIdx]);
+      }
+    } catch (missingErr) {
+      Logger.log(
+        "Lewati backfill tanggalDeadline tambahan: " +
+          ((missingErr && missingErr.message) || missingErr),
+      );
+    }
+
+    if (missingDeadlineEntries.length > 0) {
+      stats.deadlineUpdatedCount += fsPatchPesananDeadlinesBatch(
+        missingDeadlineEntries,
+      );
+    }
+
     var summaryText =
       "Selesai: " +
       stats.createdCount +
       " baru, " +
       stats.updatedCount +
-      " status diperbarui, " +
+      " status diperbarui" +
+      (stats.deadlineUpdatedCount
+        ? ", " + stats.deadlineUpdatedCount + " deadline +9 hari diisi"
+        : "") +
+      ", " +
       stats.skippedCount +
       " dilewati" +
       (stats.mastersCreated || stats.templatesCreated
@@ -5128,6 +5318,7 @@ function syncShopeeOrdersToFirestore(options) {
     var hasChanges =
       stats.createdCount > 0 ||
       stats.updatedCount > 0 ||
+      stats.deadlineUpdatedCount > 0 ||
       stats.mastersCreated > 0 ||
       stats.templatesCreated > 0;
     var shouldWriteSyncState =

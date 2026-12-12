@@ -299,8 +299,12 @@
                 </button>
               </span>
 
-              <span class="form-hint" style="white-space: nowrap;">
-                {{ formatDate(order.createdAt) }}
+              <span
+                class="checkout-time-badge"
+                title="Waktu pesanan di-checkout pembeli"
+              >
+                <span class="material-symbols-rounded" style="font-size: 13px;">shopping_cart_checkout</span>
+                <span>Checkout: {{ formatCheckoutDateTime(order) }}</span>
               </span>
 
               <span
@@ -685,8 +689,8 @@
               <strong>{{ detailOrder.namaAsalPesanan || '-' }}</strong>
             </div>
             <div class="shopee-detail-kv">
-              <span>Tanggal Dibuat</span>
-              <strong>{{ formatDate(detailOrder.createdAt) }}</strong>
+              <span>Waktu Checkout / Dibuat</span>
+              <strong>{{ formatCheckoutDateTime(detailOrder) }}</strong>
             </div>
           </div>
 
@@ -2016,6 +2020,12 @@ export default {
     },
     formatDate: function (ts) {
       return ZcpPesananService.formatDate(ts);
+    },
+    formatCheckoutDateTime: function (order) {
+      if (ZcpPesananService && ZcpPesananService.formatCheckoutDateTime) {
+        return ZcpPesananService.formatCheckoutDateTime(order);
+      }
+      return this.formatDate(order && order.createdAt);
     },
     formatDateString: function (ymd) {
       return ZcpPesananService && ZcpPesananService.formatDateString

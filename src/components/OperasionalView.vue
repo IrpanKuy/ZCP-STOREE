@@ -2,7 +2,12 @@
 <div>
   <!-- 3 KPI Operasional -->
   <div class="kpi-grid">
-    <div class="kpi-card kpi-amber">
+    <div
+      class="kpi-card kpi-amber is-clickable"
+      :class="{ 'is-active-filter': deadlineFilter === 'active' }"
+      title="Klik untuk memfilter pesanan yang belum selesai"
+      @click="toggleKpiDeadlineFilter('active')"
+    >
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Belum Selesai</div>
@@ -21,7 +26,12 @@
       </div>
     </div>
 
-    <div class="kpi-card kpi-rose">
+    <div
+      class="kpi-card kpi-rose is-clickable"
+      :class="{ 'is-active-filter': deadlineFilter === 'priority' || deadlineFilter === 'soon' || deadlineFilter === 'overdue' }"
+      title="Klik untuk memfilter pesanan perlu prioritas (hari ini, <= 3 hari, atau lewat deadline)"
+      @click="toggleKpiDeadlineFilter('priority')"
+    >
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Perlu Prioritas (&le; 3 Hari)</div>
@@ -33,11 +43,22 @@
       </div>
       <div class="kpi-divider"></div>
       <div class="kpi-footer">
-        Diurutkan paling atas berdasarkan deadline terdekat
+        <span v-if="deadlineFilter === 'priority'" style="color: var(--accent-danger); font-weight: 600;">
+          Filter prioritas aktif (klik untuk lihat semua)
+        </span>
+        <span v-else>Klik untuk filter • Diurutkan deadline terdekat</span>
       </div>
     </div>
 
-    <div class="kpi-card kpi-green">
+    <div
+      class="kpi-card kpi-green"
+      :class="{
+        'is-clickable': showCompletedInOperasional,
+        'is-active-filter': showCompletedInOperasional && deadlineFilter === 'done'
+      }"
+      :title="showCompletedInOperasional ? 'Klik untuk memfilter pesanan selesai' : ''"
+      @click="showCompletedInOperasional && toggleKpiDeadlineFilter('done')"
+    >
       <div class="kpi-top">
         <div>
           <div class="kpi-label">Pesanan Selesai</div>
@@ -268,8 +289,9 @@
         >
           <option value="all">Semua Deadline &amp; Status</option>
           <option value="active">Belum Selesai</option>
+          <option value="priority">Perlu Prioritas (&le; 3 Hari &amp; Lewat)</option>
           <option value="overdue">Lewat Deadline</option>
-          <option value="soon">Prioritas (&le; 3 Hari)</option>
+          <option value="soon">Deadline Hari Ini &ndash; 3 Hari</option>
           <option value="normal">Terjadwal (Normal)</option>
           <option value="unscheduled">Belum Dijadwalkan</option>
           <option v-if="showCompletedInOperasional" value="done">Sudah Selesai</option>
@@ -375,6 +397,7 @@
         class="shopee-order-card"
         :class="{
           'is-overdue': !order.statusSelesai && deadlineBadgeMeta(order).cls === 'danger',
+          'is-soon': !order.statusSelesai && deadlineBadgeMeta(order).cls === 'warn',
           'is-selected': !isKaryawan && isSelected(order.id)
         }"
       >
@@ -435,6 +458,14 @@
               >
                 <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
               </button>
+            </span>
+
+            <span
+              class="checkout-time-badge"
+              title="Waktu pesanan di-checkout pembeli"
+            >
+              <span class="material-symbols-rounded" style="font-size: 13px;">shopping_cart_checkout</span>
+              <span>Checkout: {{ formatCheckoutDateTime(order) }}</span>
             </span>
 
             <span
@@ -813,6 +844,14 @@
                 >
                   <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
                 </button>
+              </span>
+
+              <span
+                class="checkout-time-badge"
+                title="Waktu pesanan di-checkout pembeli"
+              >
+                <span class="material-symbols-rounded" style="font-size: 13px;">shopping_cart_checkout</span>
+                <span>Checkout: {{ formatCheckoutDateTime(order) }}</span>
               </span>
 
               <span
@@ -1910,7 +1949,13 @@ export default {
       } else if (df === 'done') {
         mappedStatusFilter = 'done';
         mappedDeadlineFilter = 'done';
-      } else if (df === 'overdue' || df === 'soon' || df === 'normal' || df === 'unscheduled') {
+      } else if (
+        df === 'priority' ||
+        df === 'overdue' ||
+        df === 'soon' ||
+        df === 'normal' ||
+        df === 'unscheduled'
+      ) {
         mappedStatusFilter = 'active';
         mappedDeadlineFilter = df;
       }
@@ -1956,6 +2001,10 @@ export default {
     selectStatusTab: function (statusVal) {
       if (this.statusShopeeFilter === statusVal) return;
       this.statusShopeeFilter = statusVal;
+      this.emitQueryOrders();
+    },
+    toggleKpiDeadlineFilter: function (targetFilter) {
+      this.deadlineFilter = this.deadlineFilter === targetFilter ? 'all' : targetFilter;
       this.emitQueryOrders();
     },
     onFilterChange: function () {
@@ -2708,6 +2757,12 @@ export default {
     },
     formatDateString: function (ymd) {
       return ZcpPesananService.formatDateString(ymd);
+    },
+    formatCheckoutDateTime: function (order) {
+      if (ZcpPesananService && ZcpPesananService.formatCheckoutDateTime) {
+        return ZcpPesananService.formatCheckoutDateTime(order);
+      }
+      return '-';
     },
     openFilePreview: function (order) {
       this.filePreviewOrder = order;

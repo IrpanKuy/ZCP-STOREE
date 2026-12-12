@@ -35,6 +35,35 @@ function formatDate(timestamp) {
   return '-';
 }
 
+function formatCheckoutDateTime(order) {
+  if (!order || typeof order !== 'object') return '-';
+  var date = null;
+  var scTime = Number(order.shopeeCreateTime);
+  if (isFinite(scTime) && scTime > 0) {
+    date = new Date(scTime * 1000);
+  } else if (order.createdAt) {
+    if (typeof order.createdAt.toDate === 'function') {
+      date = order.createdAt.toDate();
+    } else if (typeof order.createdAt.seconds === 'number') {
+      date = new Date(order.createdAt.seconds * 1000);
+    } else if (order.createdAt instanceof Date) {
+      date = order.createdAt;
+    } else if (typeof order.createdAt === 'string' || typeof order.createdAt === 'number') {
+      var parsed = new Date(order.createdAt);
+      if (!isNaN(parsed.getTime())) date = parsed;
+    }
+  }
+  if (!date || isNaN(date.getTime())) return '-';
+  return date.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+}
+
 function formatFileSize(bytes) {
   var size = Number(bytes) || 0;
   if (size < 1024) return size + ' B';
@@ -935,7 +964,12 @@ function matchesOrderFilters(order, f) {
   }
 
   if (f.deadlineFilter && f.deadlineFilter !== 'all') {
-    if (getDeadlineStatus(order) !== f.deadlineFilter) return false;
+    var dStatus = getDeadlineStatus(order);
+    if (f.deadlineFilter === 'priority') {
+      if (dStatus !== 'overdue' && dStatus !== 'soon') return false;
+    } else if (dStatus !== f.deadlineFilter) {
+      return false;
+    }
   }
 
   if (f.rawSearch) {
@@ -1053,6 +1087,7 @@ export {
 
 export const ZcpPesananService = {
   formatDate: formatDate,
+  formatCheckoutDateTime: formatCheckoutDateTime,
   formatDateString: formatDateString,
   formatFileSize: formatFileSize,
   getTimestampMs: getTimestampMs,
@@ -1100,6 +1135,7 @@ export const ZcpPesananService = {
     var produk = String(fIn.produk || '').trim();
     var statusShopee = String(fIn.statusShopee || '').trim();
     var deadlineFilter = String(fIn.deadlineFilter || 'all').trim();
+    var prioritizeDeadline = Boolean(fIn.prioritizeDeadline);
     var sortOrder = fIn.sortOrder === 'newest' ? 'newest' : 'oldest';
     var orderDir = sortOrder === 'newest' ? 'desc' : 'asc';
 
@@ -1148,8 +1184,18 @@ export const ZcpPesananService = {
       ? equalityClauses.concat([arrayContainsClause])
       : equalityClauses.slice();
 
+    var useDeadlinePrioritySort = Boolean(
+      (prioritizeDeadline ||
+        deadlineFilter === 'overdue' ||
+        deadlineFilter === 'soon' ||
+        deadlineFilter === 'priority') &&
+        statusFilter !== 'done' &&
+        deadlineFilter !== 'done'
+    );
+
     var needsPostFilter = Boolean(
-      (rawSearch && (searchTokensQuery.length > 1 || !primarySearchToken)) ||
+      useDeadlinePrioritySort ||
+        (rawSearch && (searchTokensQuery.length > 1 || !primarySearchToken)) ||
         (produk && (!arrayContainsClause || arrayContainsClause[0] !== 'produkNames')) ||
         (kategori && (!arrayContainsClause || arrayContainsClause[0] !== 'kategoriNames')) ||
         (deadlineFilter && deadlineFilter !== 'all') ||
@@ -1157,17 +1203,20 @@ export const ZcpPesananService = {
     );
 
     // STRICT cursor pagination: standard & equality queries read AT MOST pageSize + 1 docs!
-    var primaryFetchLimit = needsPostFilter
-      ? Math.min(Math.max(pageSize * 4, 40), 80)
-      : pageSize + 1;
-    var fallbackCap = Math.min(Math.max(pageSize * 5, 50), 100);
+    // Khusus Operasional deadline priority / filter deadline, muat hingga 300 dokumen aktif agar pesanan prioritas terdekat tidak tertinggal di halaman belakang.
+    var primaryFetchLimit = useDeadlinePrioritySort
+      ? 300
+      : needsPostFilter
+        ? Math.min(Math.max(pageSize * 4, 40), 80)
+        : pageSize + 1;
+    var fallbackCap = useDeadlinePrioritySort ? 300 : Math.min(Math.max(pageSize * 5, 50), 100);
 
     var primaryRes = await runServerQueryWithOrderFallback(
       db,
       primaryClauses,
       orderDir,
       primaryFetchLimit,
-      startAfterDoc,
+      useDeadlinePrioritySort ? null : startAfterDoc,
       fallbackCap
     );
 
@@ -1204,6 +1253,37 @@ export const ZcpPesananService = {
       queryMode = primaryRes.usedOrderByFallback || secondaryRes.usedOrderByFallback
         ? 'server_legacy_bounded_no_orderby'
         : 'server_indexed_legacy_bounded';
+    }
+
+    if (useDeadlinePrioritySort) {
+      var prioSortDir = sortOrder === 'oldest' ? 1 : -1;
+      finalMatched = finalMatched.slice().sort(function (a, b) {
+        var oa = a.data || {};
+        var ob = b.data || {};
+        var doneA = Boolean(oa.statusSelesai);
+        var doneB = Boolean(ob.statusSelesai);
+        if (doneA !== doneB) return doneA ? 1 : -1;
+        if (!doneA) {
+          var daysA = getDaysUntilDeadline(oa.tanggalDeadline);
+          var daysB = getDaysUntilDeadline(ob.tanggalDeadline);
+          var hasA = daysA !== null;
+          var hasB = daysB !== null;
+          if (hasA && hasB && daysA !== daysB) {
+            return daysA - daysB;
+          }
+          if (hasA !== hasB) {
+            return hasA ? -1 : 1;
+          }
+        }
+        var diff = getTimestampMs(oa.createdAt) - getTimestampMs(ob.createdAt);
+        if (diff !== 0) return diff * prioSortDir;
+        var idA = String(oa.id || '');
+        var idB = String(ob.id || '');
+        return idA < idB ? -1 : idA > idB ? 1 : 0;
+      });
+      if (startAfterDoc) {
+        finalMatched = slicePesananEntriesAfterCursor(finalMatched, startAfterDoc);
+      }
     }
 
     var hasMore =
@@ -1931,6 +2011,93 @@ export const ZcpPesananService = {
       updatedAt: ZcpFirebase.serverTimestamp()
     });
     await db.collection(PESANAN_COLLECTION).doc(id).update(payload);
+  },
+
+  computeDeadlineAfterDaysYmd: function (docOrOrder, fallbackSec, days) {
+    var obj = docOrOrder && typeof docOrOrder === 'object' ? docOrOrder : {};
+    var addDays = Number(days) > 0 ? Number(days) : 9;
+    var baseSec = 0;
+
+    var cTime = Number(obj.create_time || obj.shopeeCreateTime || 0);
+    if (isFinite(cTime) && cTime > 0) {
+      baseSec = Math.floor(cTime);
+    } else if (obj.createdAt) {
+      var ms = getTimestampMs(obj.createdAt);
+      if (!ms && typeof obj.createdAt === 'string') {
+        var parsedMs = Date.parse(obj.createdAt);
+        if (!isNaN(parsedMs) && parsedMs > 0) ms = parsedMs;
+      }
+      if (ms > 0) {
+        baseSec = Math.floor(ms / 1000);
+      }
+    }
+    if (!baseSec) {
+      var tm = String(obj.tanggalMulai || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(tm)) {
+        var tmMs = Date.parse(tm + 'T00:00:00+07:00');
+        if (!isNaN(tmMs) && tmMs > 0) {
+          baseSec = Math.floor(tmMs / 1000);
+        }
+      }
+    }
+    if (!baseSec) {
+      baseSec = Math.floor(Number(fallbackSec) || Date.now() / 1000);
+    }
+
+    try {
+      var targetDate = new Date((baseSec + addDays * 86400) * 1000);
+      var ymd = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(targetDate);
+      return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : '';
+    } catch (e) {
+      return '';
+    }
+  },
+
+  backfillMissingDeadlines9Days: async function (limitCount, skipIdsMap) {
+    var db = getDbOrThrow();
+    var cap = Math.max(1, parseInt(limitCount, 10) || 300);
+    var skipMap = skipIdsMap && typeof skipIdsMap === 'object' ? skipIdsMap : {};
+    var snap = await db
+      .collection(PESANAN_COLLECTION)
+      .where('tanggalDeadline', '==', '')
+      .limit(cap)
+      .get();
+    var docs = snap && Array.isArray(snap.docs) ? snap.docs : [];
+    if (!docs.length) return 0;
+
+    var nowSec = Math.floor(Date.now() / 1000);
+    var ts = ZcpFirebase.serverTimestamp();
+    var toUpdate = [];
+    for (var i = 0; i < docs.length; i++) {
+      var d = docs[i];
+      if (!d || skipMap[d.id]) continue;
+      var data = d.data() || {};
+      if (String(data.tanggalDeadline || '').trim()) continue;
+      var ymd = this.computeDeadlineAfterDaysYmd(data, nowSec, 9);
+      if (ymd) {
+        toUpdate.push({ ref: d.ref, ymd: ymd });
+      }
+    }
+    if (!toUpdate.length) return 0;
+
+    var CHUNK_SIZE = 400;
+    for (var start = 0; start < toUpdate.length; start += CHUNK_SIZE) {
+      var chunk = toUpdate.slice(start, start + CHUNK_SIZE);
+      var batch = db.batch();
+      for (var j = 0; j < chunk.length; j++) {
+        batch.update(chunk[j].ref, {
+          tanggalDeadline: chunk[j].ymd,
+          updatedAt: ts
+        });
+      }
+      await batch.commit();
+    }
+    return toUpdate.length;
   },
 
   updateOrderBiayaTambahanAndProfit: async function (id, biayaTambahan, profitSummary, orderLabel) {

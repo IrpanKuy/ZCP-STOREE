@@ -2135,6 +2135,7 @@ export default {
         produk: String(raw.produk || '').trim(),
         statusShopee: String(raw.statusShopee || '').trim(),
         deadlineFilter: raw.deadlineFilter || 'all',
+        prioritizeDeadline: page === 'operasional',
         sortOrder: raw.sortOrder || 'newest'
       };
 
