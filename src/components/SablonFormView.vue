@@ -31,6 +31,16 @@
       <button
         v-if="formState.mode === 'create'"
         type="button"
+        class="btn btn-secondary btn-sm"
+        :disabled="isLocked"
+        @click="addSablonDraft"
+      >
+        <span class="material-symbols-rounded" style="font-size: 17px;">add</span>
+        <span>Tambah Draft</span>
+      </button>
+      <button
+        v-if="formState.mode === 'create'"
+        type="button"
         class="btn btn-ghost btn-sm"
         :disabled="isLocked"
         title="Kosongkan seluruh form"
@@ -77,10 +87,28 @@
     >
       <div class="sablon-draft-header">
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <span v-if="formState.mode === 'create'" class="badge-count">
+            Draft #{{ dIdx + 1 }}
+          </span>
           <strong style="font-size: 15px;">
-            {{ (draft.namaSablon || '').trim() || 'Draft Sablon Baru' }}
+            {{ (draft.namaSablon || '').trim() || 'Draft Sablon #' + (dIdx + 1) }}
           </strong>
+          <span v-if="draft.stagedFiles.length || draft.existingFiles.length" class="chip" style="font-size: 11.5px;">
+            {{ draft.stagedFiles.length + draft.existingFiles.filter(function (f) { return !isMarkedForRemoval(draft, f.fileId); }).length }} file
+          </span>
         </div>
+
+        <button
+          v-if="formState.mode === 'create' && formState.drafts.length > 1"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          style="color: var(--accent-danger);"
+          :disabled="isLocked"
+          @click="removeSablonDraft(dIdx)"
+        >
+          <span class="material-symbols-rounded" style="font-size: 16px;">delete</span>
+          <span>Hapus Draft</span>
+        </button>
       </div>
 
       <div class="sablon-draft-body">
@@ -89,42 +117,7 @@
           <div>{{ draft.formError }}</div>
         </div>
 
-        <div class="form-row-2">
-          <div class="form-group">
-            <label class="form-label" :for="'sablon-nama-' + draft.localId">
-              Nama Sablon <span class="required">*</span>
-            </label>
-            <input
-              :id="'sablon-nama-' + draft.localId"
-              v-model="draft.namaSablon"
-              type="text"
-              class="form-control"
-              placeholder="Contoh: Film Sablon Plastisol Logo ZCP"
-              :disabled="isLocked"
-            />
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" :for="'sablon-perulangan-' + draft.localId">
-              Jumlah Perulangan Print <span class="required">*</span>
-            </label>
-            <input
-              :id="'sablon-perulangan-' + draft.localId"
-              v-model.number="draft.jumlahPerulangan"
-              type="number"
-              min="1"
-              max="20"
-              step="1"
-              class="form-control"
-              :disabled="isLocked"
-            />
-            <span class="form-hint">
-              Setiap 1x print mencetak jumlah sisi di bawah. Total hasil = jumlah sisi × {{ getDraftMultiplier(draft) }} kali print.
-            </span>
-          </div>
-        </div>
-
-        <!-- 1. Multi Upload File Sablon (di atas Pesanan Terhubung) -->
+        <!-- 1. Upload File Sablon di Paling Atas (Auto-Name & Auto Multi-Draft) -->
         <div class="form-group">
           <label class="form-label">Upload File Sablon (PNG, JPG, PDF)</label>
 
@@ -156,7 +149,7 @@
             <span class="material-symbols-rounded">cloud_upload</span>
             <div class="upload-dropzone-title">Klik atau seret file sablon ke sini</div>
             <div class="upload-dropzone-sub">
-              Support PNG, JPG/JPEG, PDF (maks. 100 MB per file) — disimpan ke Google Drive
+              Nama sablon otomatis mengikuti nama file. Upload beberapa file sekaligus akan membuat Draft terpisah otomatis.
             </div>
           </div>
 
@@ -252,45 +245,59 @@
           </div>
         </div>
 
-        <!-- Toggle Hanya Catat Sablon -->
-        <div class="form-group">
-          <label class="toggle-switch-box" :class="{ 'is-on': draft.hanyaCatatSablon }">
+        <!-- 2. Nama Sablon & Jumlah Perulangan Print -->
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" :for="'sablon-nama-' + draft.localId">
+              Nama Sablon <span class="required">*</span>
+            </label>
             <input
-              v-model="draft.hanyaCatatSablon"
-              type="checkbox"
-              style="display: none;"
+              :id="'sablon-nama-' + draft.localId"
+              v-model="draft.namaSablon"
+              type="text"
+              class="form-control"
+              placeholder="Otomatis terisi dari nama file, atau ketik manual"
+              :disabled="isLocked"
+              @input="draft.autoNamed = false"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" :for="'sablon-perulangan-' + draft.localId">
+              Jumlah Perulangan Print <span class="required">*</span>
+            </label>
+            <input
+              :id="'sablon-perulangan-' + draft.localId"
+              v-model.number="draft.jumlahPerulangan"
+              type="number"
+              min="1"
+              max="20"
+              step="1"
+              class="form-control"
               :disabled="isLocked"
             />
-            <span class="toggle-switch-track" aria-hidden="true">
-              <span class="toggle-switch-thumb"></span>
+            <span class="form-hint">
+              Setiap checklist print yang dicentang menambah +1 jumlah print pada pesanan terhubung (total {{ getDraftMultiplier(draft) }}x print).
             </span>
-            <div style="flex: 1;">
-              <div style="font-size: 13.5px; font-weight: 600;">
-                Hanya Catat Sablon ({{ draft.hanyaCatatSablon ? 'ON' : 'OFF' }})
-              </div>
-              <div class="form-hint">
-                Jika ON, Anda tidak perlu mengisi data pesanan — cukup catat nama sablon, jumlah perulangan, file, dan catatan.
-              </div>
-            </div>
-          </label>
+          </div>
         </div>
 
-        <!-- 2. Dynamic Multi-Order Selector -->
-        <div v-if="!draft.hanyaCatatSablon" class="form-group">
+        <!-- 3. Dynamic Multi-Order Selector (Tanpa Input Sisi) -->
+        <div class="form-group">
           <div class="sisi-header-row" style="margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
             <label class="form-label" style="margin: 0;">
-              Pesanan Terhubung &amp; Jumlah per Sisi <span class="required">*</span>
+              Pesanan Terhubung <span class="form-hint" style="font-weight: 400;">(Opsional)</span>
             </label>
             <div class="action-group" style="flex-wrap: wrap;">
               <select
                 v-if="groupSablonList.length"
                 :value="selectedGroupByDraft[draft.localId] || ''"
                 class="form-select"
-                style="min-width: 240px; height: 34px; font-size: 13px; padding: 4px 10px;"
+                style="min-width: 220px; height: 34px; font-size: 13px; padding: 4px 10px;"
                 :disabled="isLocked"
                 @change="selectedGroupByDraft[draft.localId] = $event.target.value; applyGroupToDraft(draft, $event.target.value)"
               >
-                <option value="">-- Pilih Group Sablon (Isi Otomatis) --</option>
+                <option value="">-- Pilih Group Sablon --</option>
                 <option
                   v-for="grp in groupSablonList"
                   :key="grp.id"
@@ -323,11 +330,11 @@
                   type="button"
                   class="btn btn-ghost btn-sm"
                   style="color: var(--accent-danger);"
-                  :disabled="isLocked || draft.orderBlocks.length <= 1"
+                  :disabled="isLocked || (draft.orderBlocks.length <= 1 && !block.selectedPesananId)"
                   @click="removeOrderBlock(draft, bIdx)"
                 >
                   <span class="material-symbols-rounded" style="font-size: 16px;">delete</span>
-                  <span>Hapus</span>
+                  <span>{{ draft.orderBlocks.length <= 1 ? 'Kosongkan' : 'Hapus' }}</span>
                 </button>
               </div>
 
@@ -339,7 +346,7 @@
                     v-model="block.searchText"
                     type="text"
                     class="form-control"
-                    placeholder="Cari nama pemesan, produk, atau template..."
+                    placeholder="Cari nama pemesan atau produk..."
                     :disabled="isLocked"
                     @focus="openBlockDropdown(draft, block)"
                   />
@@ -358,11 +365,8 @@
                     @click="selectOrderForBlock(draft, block, bIdx, order)"
                   >
                     <div>
-                      <strong>{{ order.namaPemesan }}</strong> — {{ order.namaProduk }}
-                      <span v-if="order.namaTemplateSisi" class="form-hint">
-                        [{{ order.namaTemplateSisi }}]
-                      </span>
-                      <span class="form-hint">({{ order.jumlahProduk }} pcs • {{ order.namaSisi.join(', ') }})</span>
+                      <strong>{{ order.namaPemesan }}</strong> — {{ getCompactOrderSummary(order) }}
+                      <span class="form-hint">({{ getOrderTotalQty(order) }} pcs)</span>
                     </div>
                     <span
                       v-if="isOrderUsedInOtherBlock(draft, order.id, bIdx)"
@@ -381,90 +385,41 @@
                 </div>
               </div>
 
-              <!-- Input Qty per Sisi -->
-              <div v-else>
-                <div class="selected-order-banner">
-                  <div>
-                    <strong>{{ getOrderForBlock(block).namaPemesan }}</strong>
-                    <span> — {{ getOrderForBlock(block).namaProduk }}</span>
-                    <span
-                      v-if="getOrderForBlock(block).namaTemplateSisi"
-                      class="template-badge"
-                      style="margin-left: 6px;"
-                    >
-                      {{ getOrderForBlock(block).namaTemplateSisi }}
-                    </span>
-                    <span class="form-hint" style="margin-left: 4px;">
-                      (Target: {{ getOrderForBlock(block).jumlahProduk }} pcs/sisi)
-                    </span>
-                  </div>
-
-                  <div class="action-group">
-                    <button
-                      type="button"
-                      class="btn btn-secondary btn-sm"
-                      :disabled="!hasOrderDesignFiles(getOrderForBlock(block))"
-                      :title="hasOrderDesignFiles(getOrderForBlock(block)) ? 'Lihat file desain lengkap pesanan ini' : 'Pesanan ini tidak memiliki file desain'"
-                      @click="openOrderDesignPreview(getOrderForBlock(block))"
-                    >
-                      <span class="material-symbols-rounded" style="font-size: 16px;">image</span>
-                      <span>
-                        Lihat Design
-                        <template v-if="hasOrderDesignFiles(getOrderForBlock(block))">
-                          ({{ getOrderForBlock(block).fileDesigns.length }})
-                        </template>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      class="btn btn-secondary btn-sm"
-                      :disabled="isLocked"
-                      @click="clearOrderBlockSelection(block)"
-                    >
-                      Ganti Pesanan
-                    </button>
-                  </div>
+              <!-- Ringkasan Pesanan Terpilih (Tanpa Input Sisi) -->
+              <div v-else class="selected-order-banner" style="margin-bottom: 0;">
+                <div>
+                  <strong>{{ getOrderForBlock(block).namaPemesan }}</strong>
+                  <span> — {{ getCompactOrderSummary(getOrderForBlock(block)) }}</span>
+                  <span class="badge-count" style="margin-left: 6px;">
+                    {{ getOrderTotalQty(getOrderForBlock(block)) }} pcs
+                  </span>
                 </div>
 
-                <div class="sisi-qty-grid">
-                  <div
-                    v-for="slot in getOrderSlots(getOrderForBlock(block), block)"
-                    :key="slot.key"
-                    class="sisi-qty-card"
+                <div class="action-group">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="!hasOrderDesignFiles(getOrderForBlock(block))"
+                    :title="hasOrderDesignFiles(getOrderForBlock(block)) ? 'Lihat file desain pesanan' : 'Tidak ada file desain'"
+                    @click="openOrderDesignPreview(getOrderForBlock(block))"
                   >
-                    <label class="form-label" style="margin-bottom: 4px;">
-                      Sisi {{ slot.label }}
-                      <span class="form-hint" style="font-weight: 500;">(per 1x print)</span>
-                    </label>
-                    <input
-                      v-model.number="block.sisiInputs[slot.key]"
-                      type="number"
-                      min="0"
-                      step="1"
-                      class="form-control"
-                      :disabled="isLocked"
-                    />
-                    <div
-                      v-if="(parseInt(block.sisiInputs[slot.key], 10) || 0) > 0"
-                      class="sisi-total-preview"
-                    >
-                      Jumlah setelah selesai sisi {{ slot.label }} jadi {{ getSlotEffectiveTotal(draft, block, slot.key) }} pcs
-                      <span v-if="getDraftMultiplier(draft) > 1">
-                        ({{ parseInt(block.sisiInputs[slot.key], 10) || 0 }} × {{ getDraftMultiplier(draft) }} print)
-                      </span>
-                    </div>
-                    <div class="form-hint" style="margin-top: 4px;">
-                      Sudah di-print: {{ getOtherCompletedForSlot(getOrderForBlock(block).id, slot) }}/{{ getSlotTargetTotal(getOrderForBlock(block), slot) }}
-                      • Sisa: {{ Math.max(0, getSlotTargetTotal(getOrderForBlock(block), slot) - getOtherCompletedForSlot(getOrderForBlock(block).id, slot)) }}
-                    </div>
-                    <div
-                      v-if="getSlotOverAmount(draft, block, getOrderForBlock(block), slot) > 0"
-                      class="over-warn"
-                    >
-                      Melebihi target (+{{ getSlotOverAmount(draft, block, getOrderForBlock(block), slot) }} pcs)
-                    </div>
-                  </div>
+                    <span class="material-symbols-rounded" style="font-size: 16px;">image</span>
+                    <span>
+                      Desain
+                      <template v-if="hasOrderDesignFiles(getOrderForBlock(block))">
+                        ({{ getOrderForBlock(block).fileDesigns.length }})
+                      </template>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="isLocked"
+                    @click="clearOrderBlockSelection(block)"
+                  >
+                    Ganti
+                  </button>
                 </div>
               </div>
             </div>
@@ -487,7 +442,18 @@
 
   <!-- Bottom Action Bar -->
   <div class="card sablon-form-footer-bar">
-    <div></div>
+    <div>
+      <button
+        v-if="formState.mode === 'create'"
+        type="button"
+        class="btn btn-secondary btn-sm"
+        :disabled="isLocked"
+        @click="addSablonDraft"
+      >
+        <span class="material-symbols-rounded" style="font-size: 17px;">add</span>
+        <span>Tambah Draft Sablon</span>
+      </button>
+    </div>
 
     <div class="action-group" style="flex-wrap: wrap;">
       <span v-if="formState.saveProgressText" class="form-hint" style="margin-right: 8px;">
@@ -514,6 +480,8 @@
               ? 'Menyimpan...'
               : formState.mode === 'edit'
               ? 'Simpan Perubahan'
+              : formState.drafts.length > 1
+              ? 'Simpan ' + formState.drafts.length + ' Sablon'
               : 'Simpan Sablon'
           }}
         </span>
@@ -610,35 +578,21 @@ export default {
         }
         return (a.namaPemesan || '').localeCompare(b.namaPemesan || '');
       });
-    },
-    completedQtyMap: function () {
-      var totals = {};
-      for (var i = 0; i < this.sablonList.length; i++) {
-        var s = this.sablonList[i];
-        var checkedCount = Array.isArray(s.perulanganChecks)
-          ? s.perulanganChecks.filter(Boolean).length
-          : s.statusSelesai
-          ? Math.max(1, parseInt(s.jumlahPerulangan, 10) || 1)
-          : 0;
-        if (checkedCount <= 0) continue;
-        var items = Array.isArray(s.pesananItems) ? s.pesananItems : [];
-        for (var j = 0; j < items.length; j++) {
-          var item = items[j];
-          var pid = item && item.pesananId;
-          if (!pid) continue;
-          if (!totals[pid]) totals[pid] = {};
-          var expanded = ZcpSablonService.expandItemToSideTotals(item, checkedCount);
-          Object.keys(expanded).forEach(function (side) {
-            totals[pid][side] = ZcpSablonService.roundQty(
-              (totals[pid][side] || 0) + (Number(expanded[side]) || 0)
-            );
-          });
-        }
-      }
-      return totals;
     }
   },
   methods: {
+    getOrderTotalQty: function (order) {
+      if (ZcpPesananService && ZcpPesananService.getOrderTotalQty) {
+        return ZcpPesananService.getOrderTotalQty(order);
+      }
+      return Number(order && order.jumlahProduk) || 0;
+    },
+    getCompactOrderSummary: function (order) {
+      if (ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary(order);
+      }
+      return (order && order.namaProduk) || '-';
+    },
     formatFileSize: function (bytes) {
       return ZcpPesananService
         ? ZcpPesananService.formatFileSize(bytes)
@@ -679,28 +633,16 @@ export default {
     getDraftMultiplier: function (draft) {
       return Math.max(1, parseInt(draft && draft.jumlahPerulangan, 10) || 1);
     },
-    getOrderSlots: function (order, block) {
-      var slots = ZcpSablonService.buildOrderSablonSlots(order);
-      var seen = {};
-      slots.forEach(function (sl) {
-        seen[sl.key] = true;
-      });
-      if (block && Array.isArray(block.legacyExtraSlots)) {
-        block.legacyExtraSlots.forEach(function (sl) {
-          if (!seen[sl.key]) {
-            seen[sl.key] = true;
-            slots.push(sl);
-          }
-        });
-      }
-      return slots;
-    },
     addOrderBlock: function (draft) {
       if (this.isLocked) return;
       draft.orderBlocks.push(ZcpSablonQueueService.makeOrderBlock());
     },
     removeOrderBlock: function (draft, idx) {
-      if (this.isLocked || draft.orderBlocks.length <= 1) return;
+      if (this.isLocked) return;
+      if (draft.orderBlocks.length <= 1) {
+        this.clearOrderBlockSelection(draft.orderBlocks[0]);
+        return;
+      }
       draft.orderBlocks.splice(idx, 1);
     },
     isOrderUsedInOtherBlock: function (draft, orderId, currentBlockIdx) {
@@ -745,14 +687,6 @@ export default {
       block.selectedPesananId = order.id;
       block.searchText = '';
       block.dropdownOpen = false;
-      block.legacyExtraSlots = [];
-
-      var sisiInputs = {};
-      var slots = ZcpSablonService.buildOrderSablonSlots(order);
-      for (var i = 0; i < slots.length; i++) {
-        sisiInputs[slots[i].key] = 0;
-      }
-      block.sisiInputs = sisiInputs;
     },
     applyGroupToDraft: function (draft, groupId) {
       if (this.isLocked || !draft || !groupId) return;
@@ -786,19 +720,13 @@ export default {
         block.selectedPesananId = order.id;
         block.searchText = '';
         block.dropdownOpen = false;
-        block.legacyExtraSlots = [];
-        var sisiInputs = {};
-        var slots = ZcpSablonService.buildOrderSablonSlots(order);
-        for (var j = 0; j < slots.length; j++) {
-          sisiInputs[slots[j].key] = 0;
-        }
-        block.sisiInputs = sisiInputs;
         return block;
       });
 
       draft.orderBlocks = nextBlocks;
       if (!(draft.namaSablon || '').trim()) {
         draft.namaSablon = group.namaGroup;
+        draft.autoNamed = true;
       }
       this.$emit('notify', {
         type: 'success',
@@ -806,16 +734,14 @@ export default {
           nextBlocks.length +
           ' pesanan dari group "' +
           group.namaGroup +
-          '" otomatis dimuat. Silakan isi jumlah sisinya.'
+          '" otomatis dimuat.'
       });
     },
     clearOrderBlockSelection: function (block) {
-      if (this.isLocked) return;
+      if (this.isLocked || !block) return;
       block.selectedPesananId = '';
-      block.sisiInputs = {};
-      block.legacyExtraSlots = [];
       block.searchText = '';
-      block.dropdownOpen = true;
+      block.dropdownOpen = false;
     },
     getOrderForBlock: function (block) {
       if (!block.selectedPesananId) return null;
@@ -833,7 +759,6 @@ export default {
             namaPemesan: found.namaPemesan,
             namaProduk: found.namaProduk,
             jumlahProduk: found.jumlahProduk || 0,
-            namaSisi: Object.keys(found.sisiQuantities || {}),
             fileDesigns: [],
             deletedFromMaster: true
           };
@@ -855,9 +780,9 @@ export default {
       this.previewModalData = {
         title: 'File Design — ' + (order.namaPemesan || 'Pesanan'),
         subtitle:
-          (order.namaProduk || '') +
+          this.getCompactOrderSummary(order) +
           ' • Target ' +
-          (order.jumlahProduk || 0) +
+          this.getOrderTotalQty(order) +
           ' pcs • ' +
           order.fileDesigns.length +
           ' file',
@@ -874,65 +799,6 @@ export default {
     },
     closePreviewModal: function () {
       this.previewModalData = null;
-    },
-    checkedCount: function (sablon) {
-      if (!Array.isArray(sablon.perulanganChecks)) return 0;
-      return sablon.perulanganChecks.filter(Boolean).length;
-    },
-    getOtherCompletedForSide: function (pesananId, sideName) {
-      var targetOrder = this.pesananMap[pesananId];
-      if (targetOrder && targetOrder.anggapSablonSelesai) {
-        return Number(targetOrder.jumlahProduk) || 0;
-      }
-      var totalCompleted =
-        (this.completedQtyMap[pesananId] && Number(this.completedQtyMap[pesananId][sideName])) ||
-        0;
-      if (this.formState.mode === 'edit' && this.formState.editingSablon) {
-        var prevChecked = this.checkedCount(this.formState.editingSablon);
-        if (prevChecked > 0) {
-          var prevItems = Array.isArray(this.formState.editingSablon.pesananItems)
-            ? this.formState.editingSablon.pesananItems
-            : [];
-          var prevItem = prevItems.find(function (it) {
-            return it.pesananId === pesananId;
-          });
-          if (prevItem) {
-            var expandedSelf = ZcpSablonService.expandItemToSideTotals(
-              prevItem,
-              prevChecked
-            );
-            totalCompleted -= Number(expandedSelf[sideName]) || 0;
-          }
-        }
-      }
-      return Math.max(0, ZcpSablonService.roundQty(totalCompleted));
-    },
-    getOtherCompletedForSlot: function (orderId, slot) {
-      var self = this;
-      var sum = 0;
-      (slot.sides || []).forEach(function (sideName) {
-        sum += self.getOtherCompletedForSide(orderId, sideName);
-      });
-      return ZcpSablonService.roundQty(sum);
-    },
-    getSlotEffectiveTotal: function (draft, block, slotKey) {
-      var inputVal = Math.max(0, parseInt(block.sisiInputs[slotKey], 10) || 0);
-      return inputVal * this.getDraftMultiplier(draft);
-    },
-    getSlotTargetTotal: function (order, slot) {
-      var base =
-        slot && Number(slot.targetQty) > 0
-          ? Number(slot.targetQty)
-          : Number(order && order.jumlahProduk) || 0;
-      var countSides = Math.max(1, (slot && slot.sides ? slot.sides : []).length);
-      return base * countSides;
-    },
-    getSlotOverAmount: function (draft, block, order, slot) {
-      var targetTotal = this.getSlotTargetTotal(order, slot);
-      if (!targetTotal) return 0;
-      var otherDone = this.getOtherCompletedForSlot(order.id, slot);
-      var eff = this.getSlotEffectiveTotal(draft, block, slot.key);
-      return Math.max(0, ZcpSablonService.roundQty(otherDone + eff - targetTotal));
     },
     triggerFilePicker: function (draft) {
       if (this.isLocked) return;
@@ -953,14 +819,36 @@ export default {
         event && event.dataTransfer && event.dataTransfer.files ? event.dataTransfer.files : [];
       this.stageFiles(draft, files);
     },
+    applyAutoNameFromFile: function (targetDraft, fileName) {
+      if (!targetDraft || !fileName) return;
+      var baseName = ZcpSablonQueueService.extractNameFromFileName(fileName);
+      if (!baseName) return;
+      if (!(targetDraft.namaSablon || '').trim() || targetDraft.autoNamed) {
+        targetDraft.namaSablon = baseName;
+        targetDraft.autoNamed = true;
+      }
+    },
     stageFiles: function (draft, fileList) {
       var files = Array.prototype.slice.call(fileList || []);
+      if (!files.length) return;
+      var createdDraftsCount = 0;
+
       for (var i = 0; i < files.length; i++) {
         var file = files[i];
         try {
           ZcpDriveService.validateFile(file);
           var isImage = file.type === 'image/png' || file.type === 'image/jpeg';
-          draft.stagedFiles.push({
+          var targetDraft = draft;
+
+          if (this.formState.mode === 'create' && targetDraft.stagedFiles.length > 0) {
+            var nextDraft = ZcpSablonQueueService.addDraft();
+            if (nextDraft) {
+              targetDraft = nextDraft;
+              createdDraftsCount += 1;
+            }
+          }
+
+          targetDraft.stagedFiles.push({
             localId: ZcpSablonQueueService.nextStagedLocalId(),
             file: file,
             name: file.name,
@@ -968,12 +856,22 @@ export default {
             mimeType: file.type,
             previewUrl: isImage ? URL.createObjectURL(file) : ''
           });
+          this.applyAutoNameFromFile(targetDraft, file.name);
         } catch (err) {
           this.$emit('notify', {
             type: 'error',
             message: err && err.message ? err.message : 'File tidak valid.'
           });
         }
+      }
+
+      if (createdDraftsCount > 0) {
+        this.$emit('notify', {
+          type: 'success',
+          message:
+            createdDraftsCount +
+            ' draft sablon baru otomatis dibuat sesuai file yang diupload. Silakan isi pesanan tiap draft.'
+        });
       }
     },
     removeStagedFile: function (draft, idx) {
@@ -1000,25 +898,6 @@ export default {
         draft.removedFileIds.splice(idx, 1);
       }
     },
-    getDraftAiBadge: function (draft) {
-      var st = draft && draft.aiState ? draft.aiState.status : 'idle';
-      if (st === 'queued') return { label: 'Menunggu Antrian', cls: 'neutral' };
-      if (st === 'running') return { label: 'Menganalisis AI...', cls: 'warn' };
-      if (st === 'retrying') {
-        return {
-          label:
-            'Retry ' +
-            (draft.aiState.retryAttempt || 1) +
-            '/5 (' +
-            (draft.aiState.retryCountdown || 0) +
-            'd)',
-          cls: 'warn'
-        };
-      }
-      if (st === 'done') return { label: 'AI Selesai', cls: 'active' };
-      if (st === 'error') return { label: 'AI Error', cls: 'danger' };
-      return null;
-    },
     validateDraft: function (draft, idx) {
       draft.formError = '';
       var label = 'Sablon #' + (idx + 1);
@@ -1034,41 +913,24 @@ export default {
         return label + ': Jumlah perulangan harus antara 1 sampai 20.';
       }
 
-      var hanyaCatatSablon = Boolean(draft.hanyaCatatSablon);
+      var seenPesanan = {};
       var pesananItems = [];
-      if (!hanyaCatatSablon) {
-        for (var i = 0; i < draft.orderBlocks.length; i++) {
-          var block = draft.orderBlocks[i];
-          var order = this.getOrderForBlock(block);
-          if (!order) {
-            draft.formError = 'Pesanan pada baris ke-' + (i + 1) + ' belum dipilih.';
-            return label + ': ' + draft.formError;
-          }
-          var slots = this.getOrderSlots(order, block);
-          var sisiQuantities = {};
-          var sisiSlotMap = {};
-          var sumSide = 0;
-          for (var s = 0; s < slots.length; s++) {
-            var sl = slots[s];
-            var q = Math.max(0, parseInt(block.sisiInputs[sl.key], 10) || 0);
-            sisiQuantities[sl.key] = q;
-            sisiSlotMap[sl.key] = sl.sides.slice();
-            sumSide += q;
-          }
-          if (sumSide <= 0) {
-            draft.formError =
-              'Isi minimal 1 jumlah sablon (> 0) untuk pesanan "' + order.namaPemesan + '".';
-            return label + ': ' + draft.formError;
-          }
-          pesananItems.push({
-            pesananId: order.id,
-            namaPemesan: order.namaPemesan,
-            namaProduk: order.namaProduk,
-            jumlahProduk: order.jumlahProduk || 0,
-            sisiQuantities: sisiQuantities,
-            sisiSlotMap: sisiSlotMap
-          });
+      for (var i = 0; i < draft.orderBlocks.length; i++) {
+        var block = draft.orderBlocks[i];
+        if (!block || !block.selectedPesananId) continue;
+        var order = this.getOrderForBlock(block);
+        if (!order) continue;
+        if (seenPesanan[order.id]) {
+          draft.formError = 'Pesanan "' + order.namaPemesan + '" dipilih lebih dari sekali.';
+          return label + ': ' + draft.formError;
         }
+        seenPesanan[order.id] = true;
+        pesananItems.push({
+          pesananId: order.id,
+          namaPemesan: order.namaPemesan,
+          namaProduk: this.getCompactOrderSummary(order),
+          jumlahProduk: this.getOrderTotalQty(order)
+        });
       }
 
       if (draft.stagedFiles.length > 0 && !this.driveReady) {
@@ -1080,7 +942,7 @@ export default {
       return {
         namaSablon: namaSablon,
         jumlahPerulangan: perulangan,
-        hanyaCatatSablon: hanyaCatatSablon,
+        hanyaCatatSablon: pesananItems.length === 0,
         pesananItems: pesananItems
       };
     },

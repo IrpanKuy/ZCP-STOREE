@@ -8412,3 +8412,237 @@ textarea {
   background: var(--bg-surface-2);
   border: 1px solid var(--border-color);
 }
+
+/* Badge Jumlah Print Sablon di Operasional & Dashboard */
+.print-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.print-count-badge.has-print {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.print-count-badge.no-print {
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .print-count-badge.has-print {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+/* Pill Pesanan Terhubung Ringkas di Manajemen Sablon */
+.sablon-order-pill-simple {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+/* Dashboard Essential Highlights */
+.dashboard-kpi-clickable {
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.dashboard-kpi-clickable:hover {
+  transform: translateY(-2px);
+}
+
+.kpi-card.kpi-red {
+  border-left: 4px solid #dc2626;
+}
+
+.kpi-card.kpi-red .kpi-icon-box {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: #ffffff;
+}
+
+.dashboard-priority-row.is-overdue {
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.dashboard-priority-row.is-soon {
+  background: rgba(245, 158, 11, 0.06);
+}
+
+[data-theme="dark"] .dashboard-priority-row.is-overdue {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+[data-theme="dark"] .dashboard-priority-row.is-soon {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.dashboard-sablon-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Operasional Controls Alignment Fix & Shipped Card Highlight */
+.op-controls-grid-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.op-kontribusi-col {
+  flex: 1 1 250px;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.shopee-order-card.is-shopee-shipped {
+  border-color: rgba(16, 185, 129, 0.45);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.08);
+}
+
+.shopee-order-card.is-shopee-shipped .shopee-card-header {
+  background: rgba(16, 185, 129, 0.06);
+}
+
+[data-theme="dark"] .shopee-order-card.is-shopee-shipped .shopee-card-header {
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.op-action-hint.is-shipped-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-success);
+  font-weight: 600;
+}
+
+/* Modal Chat Pembeli (Read-Only) */
+.buyer-chat-modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: 86vh;
+}
+
+.buyer-chat-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  max-height: 62vh;
+}
+
+.buyer-chat-note-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: var(--text-primary);
+}
+
+.buyer-chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.buyer-chat-row {
+  display: flex;
+  width: 100%;
+}
+
+.buyer-chat-row.is-buyer {
+  justify-content: flex-start;
+}
+
+.buyer-chat-row.is-seller {
+  justify-content: flex-end;
+}
+
+.buyer-chat-bubble {
+  max-width: 78%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.buyer-chat-bubble.is-buyer {
+  background: var(--bg-surface);
+  border-top-left-radius: 4px;
+}
+
+.buyer-chat-bubble.is-seller {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.25);
+  border-top-right-radius: 4px;
+}
+
+[data-theme="dark"] .buyer-chat-bubble.is-seller {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.buyer-chat-sender {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.buyer-chat-time {
+  font-weight: 500;
+  font-size: 10.5px;
+}
+
+.buyer-chat-text {
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-primary);
+}
+
+.buyer-chat-media img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  display: block;
+}

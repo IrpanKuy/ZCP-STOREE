@@ -62,6 +62,13 @@ function normalizeStringIdArray(raw) {
   return out;
 }
 
+function normalizeDeadlineHari(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  var n = parseInt(raw, 10);
+  if (!isFinite(n) || n < 1) return null;
+  return Math.min(365, n);
+}
+
 function normalizeNonNegativeNumber(raw, allowNull) {
   if (allowNull && (raw === null || raw === undefined || raw === '')) {
     return null;
@@ -681,6 +688,7 @@ export const ZcpMasterService = {
       return {
         id: doc.id,
         namaKategori: data.namaKategori || '',
+        deadlineHari: normalizeDeadlineHari(data.deadlineHari),
         createdAt: data.createdAt || null,
         updatedAt: data.updatedAt || null
       };
@@ -1018,9 +1026,11 @@ export const ZcpMasterService = {
     if (!namaKategori) {
       throw new Error('Nama kategori produk wajib diisi.');
     }
+    var deadlineHari = normalizeDeadlineHari(payload.deadlineHari);
 
     var res = await db.collection(KATEGORI_PRODUK_COLLECTION).add({
       namaKategori: namaKategori,
+      deadlineHari: deadlineHari,
       createdAt: ZcpFirebase.serverTimestamp(),
       updatedAt: ZcpFirebase.serverTimestamp()
     });
@@ -1030,7 +1040,10 @@ export const ZcpMasterService = {
         action: 'CREATE',
         module: 'Master Kategori Produk',
         targetName: namaKategori,
-        details: 'Menambahkan kategori produk baru'
+        details:
+          'Menambahkan kategori produk baru (Deadline: ' +
+          (deadlineHari ? deadlineHari + ' hari' : '7 hari default') +
+          ')'
       });
     }
     return res;
@@ -1045,9 +1058,11 @@ export const ZcpMasterService = {
     if (!namaKategori) {
       throw new Error('Nama kategori produk wajib diisi.');
     }
+    var deadlineHari = normalizeDeadlineHari(payload.deadlineHari);
 
     await db.collection(KATEGORI_PRODUK_COLLECTION).doc(id).update({
       namaKategori: namaKategori,
+      deadlineHari: deadlineHari,
       updatedAt: ZcpFirebase.serverTimestamp()
     });
 
@@ -1056,7 +1071,10 @@ export const ZcpMasterService = {
         action: 'UPDATE',
         module: 'Master Kategori Produk',
         targetName: namaKategori,
-        details: 'Memperbarui nama kategori produk'
+        details:
+          'Memperbarui kategori produk (Deadline: ' +
+          (deadlineHari ? deadlineHari + ' hari' : '7 hari default') +
+          ')'
       });
     }
   },

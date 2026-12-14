@@ -388,7 +388,7 @@
                   <span>Dengan Sisi</span>
                 </span>
                 <span v-else class="status-badge neutral" style="font-size: 10.5px; padding: 1px 7px;">
-                  Tanpa Sisi
+                  Default: Sisi 1
                 </span>
               </div>
 
@@ -468,7 +468,7 @@
                   SKU: {{ tpl.modelSku }}
                 </span>
                 <span class="chip">
-                  {{ tpl.denganSisi === false || !tpl.sisiList.length ? 'Tanpa sisi' : tpl.sisiList.length + ' sisi' }}
+                  {{ tpl.denganSisi === false || !tpl.sisiList.length ? 'Default: Sisi 1' : tpl.sisiList.length + ' sisi' }}
                 </span>
               </div>
             </div>
@@ -929,8 +929,8 @@ export default {
       var active = this.getActiveSisiGroup(item);
       if (active) return 'Sisi Aktif: ' + active.name;
       var groups = this.getNormalizedVariantGroups(item);
-      if (groups.length > 0) return 'Tanpa Sisi';
-      return item && item.denganSisi !== false ? 'Dengan Sisi' : 'Tanpa Sisi';
+      if (groups.length > 0) return 'Default: Sisi 1';
+      return item && item.denganSisi !== false ? 'Dengan Sisi' : 'Default: Sisi 1';
     },
     normalizeGroupOptions: function (rawOptions) {
       if (!Array.isArray(rawOptions)) return [];

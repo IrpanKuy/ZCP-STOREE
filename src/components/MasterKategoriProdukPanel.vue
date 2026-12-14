@@ -63,6 +63,7 @@
         <tr>
           <th class="col-no">No</th>
           <th>Nama Kategori</th>
+          <th>Deadline Default</th>
           <th>Dibuat</th>
           <th class="col-actions">Aksi</th>
         </tr>
@@ -79,6 +80,11 @@
               </span>
               <span>{{ item.namaKategori }}</span>
             </div>
+          </td>
+          <td data-label="Deadline Default">
+            <span class="status-badge" :class="item.deadlineHari ? 'active' : 'neutral'">
+              {{ item.deadlineHari ? item.deadlineHari + ' hari sebelum' : '7 hari (Default)' }}
+            </span>
           </td>
           <td data-label="Dibuat">{{ formatDate(item.createdAt) }}</td>
           <td class="col-actions" data-label="Aksi">
@@ -146,7 +152,7 @@
             <div>{{ formError }}</div>
           </div>
 
-          <div class="form-group" style="margin-bottom: 0;">
+          <div class="form-group">
             <label class="form-label" for="kategori-produk-nama">
               Nama Kategori Produk <span class="required">*</span>
             </label>
@@ -160,6 +166,26 @@
               :disabled="saving"
               required
             />
+          </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="kategori-deadline-hari">
+              Deadline Sebelum (Hari)
+            </label>
+            <input
+              id="kategori-deadline-hari"
+              v-model.number="deadlineHari"
+              type="number"
+              min="1"
+              max="365"
+              step="1"
+              class="form-control"
+              placeholder="Kosongkan untuk default 7 hari"
+              :disabled="saving"
+            />
+            <span class="form-hint">
+              Otomatis mengisi target selesai Shopee (X hari setelah dipesan). Jika kosong, default 7 hari.
+            </span>
           </div>
         </div>
 
@@ -210,6 +236,7 @@ export default {
       modalOpen: false,
       editingId: null,
       namaKategori: '',
+      deadlineHari: '',
       formError: '',
       saving: false
     };
@@ -245,6 +272,7 @@ export default {
     openAddModal: function () {
       this.editingId = null;
       this.namaKategori = '';
+      this.deadlineHari = '';
       this.formError = '';
       this.modalOpen = true;
       this.$nextTick(function () {
@@ -256,6 +284,7 @@ export default {
     openEditModal: function (item) {
       this.editingId = item.id;
       this.namaKategori = item.namaKategori || '';
+      this.deadlineHari = item.deadlineHari ? Number(item.deadlineHari) : '';
       this.formError = '';
       this.modalOpen = true;
       this.$nextTick(function () {
@@ -289,11 +318,21 @@ export default {
         return;
       }
 
+      var parsedDays =
+        this.deadlineHari === '' || this.deadlineHari === null || this.deadlineHari === undefined
+          ? null
+          : parseInt(this.deadlineHari, 10);
+      if (parsedDays !== null && (!isFinite(parsedDays) || parsedDays < 1 || parsedDays > 365)) {
+        this.formError = 'Deadline sebelum harus antara 1 sampai 365 hari (atau kosongkan untuk default 7 hari).';
+        return;
+      }
+
       this.saving = true;
       try {
         if (this.editingId) {
           await ZcpMasterService.updateKategoriProduk(this.editingId, {
-            namaKategori: cleanName
+            namaKategori: cleanName,
+            deadlineHari: parsedDays
           });
           this.$emit('notify', {
             type: 'success',
@@ -301,7 +340,8 @@ export default {
           });
         } else {
           await ZcpMasterService.addKategoriProduk({
-            namaKategori: cleanName
+            namaKategori: cleanName,
+            deadlineHari: parsedDays
           });
           this.$emit('notify', {
             type: 'success',

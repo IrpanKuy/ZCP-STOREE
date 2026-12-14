@@ -42,7 +42,7 @@
       </div>
       <div class="kpi-divider"></div>
       <div class="kpi-footer">
-        <span style="color: var(--accent-info); font-weight: 600;">Border biru</span> • otomatis menambah progres sisi di Operasional
+        <span style="color: var(--accent-info); font-weight: 600;">Border biru</span> • otomatis menambah badge jumlah print di Operasional
       </div>
     </div>
   </div>
@@ -175,29 +175,20 @@
                 <div
                   v-for="(item, iIdx) in sablon.pesananItems"
                   :key="item.pesananId || iIdx"
-                  class="sablon-linked-pill"
+                  class="sablon-order-pill-simple"
                 >
-                  <span class="sablon-linked-name">
-                    {{ item.namaPemesan }} ({{ item.namaProduk }}):
-                  </span>
-                  <span
-                    v-for="(qty, sideName) in item.sisiQuantities"
-                    :key="sideName"
-                    v-show="qty > 0"
-                    class="chip"
-                  >
-                    {{ sideName }}:
-                    <strong v-if="sablon.jumlahPerulangan > 1">
-                      {{ qty }} × {{ sablon.jumlahPerulangan }} = {{ qty * sablon.jumlahPerulangan }}
-                    </strong>
-                    <strong v-else>{{ qty }}</strong>
+                  <strong>{{ item.namaPemesan }}</strong>
+                  <span style="opacity: 0.45;">&bull;</span>
+                  <span>{{ getCompactItemProductName(item) }}</span>
+                  <span v-if="item.jumlahProduk" class="badge-count" style="font-size: 11px;">
+                    {{ item.jumlahProduk }} pcs
                   </span>
                 </div>
               </template>
               <div v-else class="sablon-linked-pill">
                 <span class="form-hint" style="display: inline-flex; align-items: center; gap: 5px;">
                   <span class="material-symbols-rounded" style="font-size: 15px;">edit_note</span>
-                  <span>Hanya catat sablon (tanpa data pesanan)</span>
+                  <span>Tanpa pesanan terhubung</span>
                 </span>
               </div>
             </div>
@@ -511,6 +502,19 @@ export default {
     }
   },
   methods: {
+    getCompactItemProductName: function (item) {
+      if (!item) return '-';
+      var liveOrder = item.pesananId ? this.pesananByIdMap[item.pesananId] : null;
+      if (liveOrder && ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary(liveOrder);
+      }
+      var raw = String(item.namaProduk || '').trim();
+      if (!raw) return '-';
+      if (ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary({ namaProduk: raw });
+      }
+      return raw;
+    },
     onLocalPageSizeChange: function (val) {
       this.localPageSize = val;
       this.$emit('request-page-size', val);
@@ -617,7 +621,7 @@ export default {
             message:
               'Semua print "' +
               sablon.namaSablon +
-              '" selesai dicetak! Progres operasional diperbarui.'
+              '" selesai dicetak! Jumlah print di Operasional diperbarui.'
           });
         } else if (res.checked) {
           this.$emit('notify', {
@@ -627,7 +631,7 @@ export default {
               (checkIdx + 1) +
               ' "' +
               sablon.namaSablon +
-              '" dicatat! Progres operasional bertambah.'
+              '" dicatat! Jumlah print di Operasional bertambah.'
           });
         } else {
           this.$emit('notify', {
@@ -637,7 +641,7 @@ export default {
               (checkIdx + 1) +
               ' "' +
               sablon.namaSablon +
-              '" dibatalkan. Progres operasional disesuaikan.'
+              '" dibatalkan. Jumlah print disesuaikan.'
           });
         }
       } catch (err) {
@@ -668,7 +672,7 @@ export default {
         this.$emit('notify', {
           type: nextDone ? 'success' : 'info',
           message: nextDone
-            ? 'Sablon "' + sablon.namaSablon + '" selesai di-print! Progres sisi di Operasional bertambah.'
+            ? 'Sablon "' + sablon.namaSablon + '" selesai di-print! Jumlah print di Operasional bertambah.'
             : 'Status selesai "' + sablon.namaSablon + '" dibatalkan.'
         });
       } catch (err) {
@@ -692,7 +696,7 @@ export default {
           sablon.namaSablon +
           '"?' +
           (hasChecked
-            ? ' Karena sudah ada print yang tercatat, progres di menu Operasional akan ikut dikurangi.'
+            ? ' Karena sudah ada print yang tercatat, jumlah print di menu Operasional akan ikut dikurangi.'
             : ''),
         confirmText: 'Hapus Sablon',
         variant: 'danger',

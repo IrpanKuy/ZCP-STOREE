@@ -44,7 +44,7 @@
         {{
           activeSisiGroup
             ? 'Sisi Aktif: ' + ((activeSisiGroup.name || '').trim() || 'Varian')
-            : 'Tanpa Sisi'
+            : 'Default: Sisi 1 (1 sisi/pcs)'
         }}
       </span>
       <span class="badge-count">
@@ -286,7 +286,7 @@
                   <span>Sisi Sablon Aktif</span>
                 </span>
                 <span v-else class="form-hint" style="font-size: 12px;">
-                  Tanpa sisi sablon
+                  Default: Sisi 1 (1 sisi/pcs)
                 </span>
               </div>
 
@@ -867,7 +867,7 @@
           {{
             activeSisiGroup
               ? 'Sisi Aktif: ' + ((activeSisiGroup.name || '').trim() || 'Varian')
-              : 'Tanpa Sisi'
+              : 'Default: Sisi 1 (1 sisi/pcs)'
           }}
         </span>
       </div>

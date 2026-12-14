@@ -536,6 +536,16 @@
               </button>
 
               <button
+                v-if="isShopeeOrder(order)"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="openBuyerChatModal(order)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">chat</span>
+                <span>Chat Pembeli</span>
+              </button>
+
+              <button
                 v-if="order.fileDesigns && order.fileDesigns.length"
                 type="button"
                 class="btn btn-secondary btn-sm"
@@ -1529,10 +1539,17 @@
   <file-preview-modal
     :visible="Boolean(previewOrder)"
     :title="'File Design — ' + (previewOrder ? previewOrder.namaPemesan : '')"
-    :subtitle="previewOrder ? (previewOrder.namaProduk + ' • ' + (previewOrder.fileDesigns || []).length + ' file') : ''"
+    :subtitle="previewOrder ? (getCompactProductSummary(previewOrder) + ' • ' + (previewOrder.fileDesigns || []).length + ' file') : ''"
     :files="previewOrder ? previewOrder.fileDesigns : []"
     @close="closePreviewModal"
   ></file-preview-modal>
+
+  <!-- Chat Pembeli Modal (Read-Only) -->
+  <buyer-chat-modal
+    :visible="Boolean(buyerChatOrder)"
+    :order="buyerChatOrder"
+    @close="closeBuyerChatModal"
+  ></buyer-chat-modal>
 </div>
 </template>
 
@@ -1709,6 +1726,7 @@ export default {
         stagedFiles: []
       },
       previewOrder: null,
+      buyerChatOrder: null,
       groupModalOrder: null,
       groupModalSelectedIds: [],
       newGroupName: '',
@@ -2339,6 +2357,28 @@ export default {
             }
           ]
         : [];
+    },
+    getCompactProductSummary: function (order) {
+      if (ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary(order);
+      }
+      return (order && order.namaProduk) || '-';
+    },
+    isShopeeOrder: function (order) {
+      if (!order) return false;
+      return Boolean(
+        order.shopeeOrderSn ||
+          order.shopeeBuyerUsername ||
+          order.shopeeBuyerUserId ||
+          String(order.sourceType || '').toLowerCase() === 'shopee' ||
+          String(order.namaAsalPesanan || '').toLowerCase().indexOf('shopee') !== -1
+      );
+    },
+    openBuyerChatModal: function (order) {
+      this.buyerChatOrder = order || null;
+    },
+    closeBuyerChatModal: function () {
+      this.buyerChatOrder = null;
     },
     getOrderTotalQty: function (order) {
       if (ZcpPesananService && ZcpPesananService.getOrderTotalQty) {
@@ -3047,7 +3087,7 @@ export default {
           'Hapus pesanan atas nama "' +
           order.namaPemesan +
           '" (' +
-          order.namaProduk +
+          this.getCompactProductSummary(order) +
           ' - ' +
           order.jumlahProduk +
           ' pcs)?' +

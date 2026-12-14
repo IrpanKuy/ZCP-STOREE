@@ -4,6 +4,7 @@
  */
 import { ZcpFirebase } from '../firebase-config.js';
 import { firebase } from '../firebase-config.js';
+import { isShopeeOrderShippedOrClosed } from './shopeeMatchingUtils.js';
 
 function getProjectId() {
   try {
@@ -145,42 +146,13 @@ export const ZcpStatsService = {
       runAggregation('pesanan', null, 'jumlahProduk'),
       runAggregation('pesanan', [{ field: 'statusSelesai', op: 'EQUAL', value: false }], 'jumlahProduk'),
       runAggregation('pesanan', [{ field: 'statusSelesai', op: 'EQUAL', value: true }], null),
-      runAggregation(
-        'pesanan',
-        [
-          { field: 'statusSelesai', op: 'EQUAL', value: false },
-          { field: 'tanggalDeadline', op: 'GREATER_THAN', value: '' },
-          { field: 'tanggalDeadline', op: 'LESS_THAN', value: todayYmd }
-        ],
-        null
-      ),
-      runAggregation(
-        'pesanan',
-        [
-          { field: 'statusSelesai', op: 'EQUAL', value: false },
-          { field: 'tanggalDeadline', op: 'GREATER_THAN', value: '' },
-          { field: 'tanggalDeadline', op: 'LESS_THAN_OR_EQUAL', value: plus3Ymd }
-        ],
-        null
-      ),
-      runAggregation(
-        'pesanan',
-        [
-          { field: 'statusSelesai', op: 'EQUAL', value: false },
-          { field: 'tanggalDeadline', op: 'EQUAL', value: '' }
-        ],
-        null
-      ),
       runAggregation('pesanan', [{ field: 'statusSelesai', op: 'EQUAL', value: false }], null)
     ]);
 
     var totalRes = results[0];
     var activeSumRes = results[1];
     var doneRes = results[2];
-    var overdueRes = results[3];
-    var urgentRes = results[4];
-    var unscheduledRes = results[5];
-    var activeCountOnlyRes = results[6];
+    var activeCountOnlyRes = results[3];
 
     var totalPesanan = totalRes && typeof totalRes.count === 'number' ? totalRes.count : null;
     var totalPcs = totalRes && typeof totalRes.sum === 'number' ? totalRes.sum : null;
@@ -198,65 +170,57 @@ export const ZcpStatsService = {
         : totalPesanan !== null && activePesanan !== null
           ? Math.max(0, totalPesanan - activePesanan)
           : null;
-    var overduePesanan =
-      overdueRes && typeof overdueRes.count === 'number' ? overdueRes.count : null;
-    var urgentPesanan =
-      urgentRes && typeof urgentRes.count === 'number' ? urgentRes.count : null;
-    var unscheduledPesanan =
-      unscheduledRes && typeof unscheduledRes.count === 'number' ? unscheduledRes.count : null;
+    var overduePesanan = null;
+    var urgentPesanan = null;
+    var unscheduledPesanan = null;
 
-    // Fallback bila query gabungan statusSelesai == false + tanggalDeadline/jumlahProduk belum memiliki composite index
-    if (
-      activePesanan === null ||
-      activePcs === null ||
-      overduePesanan === null ||
-      urgentPesanan === null ||
-      unscheduledPesanan === null
-    ) {
-      try {
-        var db = ZcpFirebase && ZcpFirebase.getDb();
-        if (db) {
-          var q = db.collection('pesanan').where('statusSelesai', '==', false);
-          var snap;
-          try {
-            snap = await q.get({ source: 'server' });
-          } catch (srcErr) {
-            snap = await q.get();
-          }
-          var fbActiveCount = snap.docs.length;
-          var fbActivePcs = 0;
-          var fbOverdue = 0;
-          var fbUrgent = 0;
-          var fbUnscheduled = 0;
-
-          snap.docs.forEach(function (doc) {
-            var data = doc.data() || {};
-            fbActivePcs += Number(data.jumlahProduk) || 0;
-            var td = String(data.tanggalDeadline || '').trim();
-            if (!td) {
-              fbUnscheduled += 1;
-            } else {
-              if (td < todayYmd) {
-                fbOverdue += 1;
-              }
-              if (td <= plus3Ymd) {
-                fbUrgent += 1;
-              }
-            }
-          });
-
-          if (activePesanan === null) activePesanan = fbActiveCount;
-          if (activePcs === null) activePcs = fbActivePcs;
-          if (donePesanan === null && totalPesanan !== null) {
-            donePesanan = Math.max(0, totalPesanan - activePesanan);
-          }
-          if (overduePesanan === null) overduePesanan = fbOverdue;
-          if (urgentPesanan === null) urgentPesanan = fbUrgent;
-          if (unscheduledPesanan === null) unscheduledPesanan = fbUnscheduled;
+    // Hitung metrik deadline (overdue / urgent / unscheduled) dengan mengecualikan pesanan Shopee yang sudah dikirim/selesai
+    try {
+      var db = ZcpFirebase && ZcpFirebase.getDb();
+      if (db) {
+        var q = db.collection('pesanan').where('statusSelesai', '==', false);
+        var snap;
+        try {
+          snap = await q.get({ source: 'server' });
+        } catch (srcErr) {
+          snap = await q.get();
         }
-      } catch (fbErr) {
-        // Abaikan jika fallback gagal
+        var fbActiveCount = snap.docs.length;
+        var fbActivePcs = 0;
+        var fbOverdue = 0;
+        var fbUrgent = 0;
+        var fbUnscheduled = 0;
+
+        snap.docs.forEach(function (doc) {
+          var data = doc.data() || {};
+          fbActivePcs += Number(data.jumlahProduk) || 0;
+          if (isShopeeOrderShippedOrClosed(data)) {
+            return;
+          }
+          var td = String(data.tanggalDeadline || '').trim();
+          if (!td) {
+            fbUnscheduled += 1;
+          } else {
+            if (td < todayYmd) {
+              fbOverdue += 1;
+            }
+            if (td <= plus3Ymd) {
+              fbUrgent += 1;
+            }
+          }
+        });
+
+        if (activePesanan === null) activePesanan = fbActiveCount;
+        if (activePcs === null) activePcs = fbActivePcs;
+        if (donePesanan === null && totalPesanan !== null) {
+          donePesanan = Math.max(0, totalPesanan - activePesanan);
+        }
+        overduePesanan = fbOverdue;
+        urgentPesanan = fbUrgent;
+        unscheduledPesanan = fbUnscheduled;
       }
+    } catch (fbErr) {
+      // Abaikan jika fallback gagal
     }
 
     return {

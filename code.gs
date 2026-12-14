@@ -232,6 +232,10 @@ function doPost(e) {
       return handleShopeeGenericRequestAction(payload);
     }
 
+    if (action === "shopeeFetchBuyerChat") {
+      return handleShopeeFetchBuyerChatAction(payload);
+    }
+
     return jsonResponse({
       success: false,
       error: 'Action "' + action + '" tidak dikenali.',
@@ -2913,6 +2917,217 @@ function handleShopeeGenericRequestAction(payload) {
   });
 }
 
+function spExtractShopeeChatErrorText(err) {
+  var msg = err && err.message ? String(err.message) : String(err || "");
+  if (
+    msg.indexOf("error_auth") !== -1 ||
+    msg.indexOf("error_permission") !== -1 ||
+    msg.indexOf("permission") !== -1 ||
+    msg.indexOf("403") !== -1
+  ) {
+    return (
+      "Izin Seller Chat API belum aktif di Shopee Open Platform App Anda (" +
+      msg +
+      "). Aktifkan scope Customer Service / Chat API di Shopee Console, atau baca Pesan/Catatan Pembeli di atas."
+    );
+  }
+  return msg || "Gagal mengambil riwayat chat dari Shopee.";
+}
+
+function handleShopeeFetchBuyerChatAction(payload) {
+  var p = payload || {};
+  var orderSn = String(p.orderSn || "").trim();
+  var buyerUserId = Number(p.buyerUserId) || 0;
+  var buyerUsername = String(p.buyerUsername || "").trim();
+  var namaPemesan = String(p.namaPemesan || "").trim();
+  var pageSize = Math.min(100, Math.max(10, Number(p.pageSize) || 50));
+  var cfg = getShopeeConfig();
+  var myShopId = Number(cfg.shopId) || 0;
+  var buyerNote = "";
+
+  if (orderSn) {
+    try {
+      var detailRes = shopeeRequestRaw("/api/v2/order/get_order_detail", {
+        method: "get",
+        query: {
+          order_sn_list: orderSn,
+          response_optional_fields:
+            "buyer_user_id,buyer_username,note,message_to_seller",
+        },
+      });
+      var list =
+        detailRes &&
+        detailRes.response &&
+        Array.isArray(detailRes.response.order_list)
+          ? detailRes.response.order_list
+          : [];
+      if (list.length > 0 && list[0]) {
+        var ord = list[0];
+        if (!buyerUserId && Number(ord.buyer_user_id) > 0) {
+          buyerUserId = Number(ord.buyer_user_id);
+        }
+        if (!buyerUsername && ord.buyer_username) {
+          buyerUsername = String(ord.buyer_username).trim();
+        }
+        buyerNote = String(ord.message_to_seller || ord.note || "").trim();
+      }
+    } catch (detailErr) {
+      // Abaikan jika gagal mengambil detail tambahan; lanjut ke chat jika buyerUserId/username ada
+    }
+  }
+
+  var conversationId = "";
+  try {
+    if (buyerUserId > 0) {
+      try {
+        var oneRes = shopeeRequestRaw("/api/v2/sellerchat/get_one_conversation", {
+          method: "get",
+          query: {
+            to_id: buyerUserId,
+          },
+        });
+        var oneConv = oneRes && oneRes.response ? oneRes.response : null;
+        if (oneConv && oneConv.conversation_id) {
+          conversationId = String(oneConv.conversation_id).trim();
+        }
+      } catch (oneErr) {
+        var oneMsg = String((oneErr && oneErr.message) || oneErr);
+        if (
+          oneMsg.indexOf("error_auth") !== -1 ||
+          oneMsg.indexOf("error_permission") !== -1
+        ) {
+          return jsonResponse({
+            success: true,
+            data: {
+              supported: false,
+              permissionError: spExtractShopeeChatErrorText(oneErr),
+              buyerUserId: buyerUserId,
+              buyerUsername: buyerUsername,
+              buyerNote: buyerNote,
+              conversationId: "",
+              messages: [],
+            },
+          });
+        }
+      }
+    }
+
+    if (!conversationId) {
+      var listRes = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
+        method: "get",
+        query: {
+          direction: "latest",
+          type: "all",
+          page_size: 25,
+        },
+      });
+      var convList =
+        listRes &&
+        listRes.response &&
+        Array.isArray(listRes.response.conversations)
+          ? listRes.response.conversations
+          : [];
+      var targetLower = (buyerUsername || namaPemesan).toLowerCase();
+      for (var cIdx = 0; cIdx < convList.length; cIdx++) {
+        var conv = convList[cIdx];
+        if (!conv || !conv.conversation_id) continue;
+        var toId = Number(conv.to_id) || 0;
+        var toName = String(conv.to_name || "").trim().toLowerCase();
+        if (
+          (buyerUserId > 0 && toId === buyerUserId) ||
+          (targetLower && toName && toName === targetLower)
+        ) {
+          conversationId = String(conv.conversation_id).trim();
+          if (!buyerUserId && toId > 0) buyerUserId = toId;
+          break;
+        }
+      }
+    }
+
+    if (!conversationId) {
+      return jsonResponse({
+        success: true,
+        data: {
+          supported: true,
+          buyerUserId: buyerUserId,
+          buyerUsername: buyerUsername,
+          buyerNote: buyerNote,
+          conversationId: "",
+          messages: [],
+        },
+      });
+    }
+
+    var msgRes = shopeeRequestRaw("/api/v2/sellerchat/get_message", {
+      method: "get",
+      query: {
+        conversation_id: conversationId,
+        page_size: pageSize,
+      },
+    });
+    var rawMsgs =
+      msgRes && msgRes.response && Array.isArray(msgRes.response.messages)
+        ? msgRes.response.messages
+        : [];
+    var mappedMsgs = [];
+    for (var mIdx = 0; mIdx < rawMsgs.length; mIdx++) {
+      var m = rawMsgs[mIdx] || {};
+      var content = m.content && typeof m.content === "object" ? m.content : {};
+      var fromShopId = Number(m.from_shop_id) || 0;
+      var fromId = Number(m.from_id) || 0;
+      var isSeller =
+        (myShopId > 0 && fromShopId === myShopId) ||
+        (buyerUserId > 0 && fromId > 0 && fromId !== buyerUserId);
+      var text = String(content.text || "").trim();
+      if (!text && content.order_sn) {
+        text = "Pesanan Shopee: " + content.order_sn;
+      } else if (!text && content.item_id) {
+        text = "Produk ID: " + content.item_id;
+      }
+      var imageUrl = String(
+        content.url || content.thumb_url || content.image_url || ""
+      ).trim();
+
+      mappedMsgs.push({
+        messageId: String(m.message_id || "msg_" + mIdx),
+        messageType: String(m.message_type || "text"),
+        text: text,
+        imageUrl: imageUrl,
+        timestamp: Number(m.created_timestamp) || 0,
+        isSeller: isSeller,
+        senderLabel: isSeller
+          ? String(m.sub_account_name || "").trim() || "Toko"
+          : buyerUsername || namaPemesan || "Pembeli",
+      });
+    }
+
+    return jsonResponse({
+      success: true,
+      data: {
+        supported: true,
+        buyerUserId: buyerUserId,
+        buyerUsername: buyerUsername,
+        buyerNote: buyerNote,
+        conversationId: conversationId,
+        messages: mappedMsgs,
+      },
+    });
+  } catch (chatErr) {
+    return jsonResponse({
+      success: true,
+      data: {
+        supported: false,
+        permissionError: spExtractShopeeChatErrorText(chatErr),
+        buyerUserId: buyerUserId,
+        buyerUsername: buyerUsername,
+        buyerNote: buyerNote,
+        conversationId: conversationId,
+        messages: [],
+      },
+    });
+  }
+}
+
 /* =====================================================================
  * MODUL FIREBASE SERVICE ACCOUNT & FIRESTORE REST API V1
  * ===================================================================== */
@@ -3329,6 +3544,42 @@ function fsFindTrackedPendingShopeeOrders(limitCount) {
       var sn = docObj && docObj.shopeeOrderSn ? String(docObj.shopeeOrderSn).trim() : "";
       if (docObj && sn && !seenSn[sn]) {
         seenSn[sn] = true;
+        out.push(docObj);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Mencari pesanan aktif di Firestore (`statusSelesai == false`) untuk menyinkronkan `tanggalDeadline` per kategori.
+ */
+function fsFindActivePesananForDeadlineSync(limitCount) {
+  var maxLimit = Math.min(300, Math.max(1, Number(limitCount) || 300));
+  var res = fsRequest("post", ":runQuery", {
+    structuredQuery: {
+      from: [{ collectionId: "pesanan" }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: "statusSelesai" },
+          op: "EQUAL",
+          value: { booleanValue: false },
+        },
+      },
+      limit: maxLimit,
+    },
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(
+      "Firestore query pesanan aktif gagal (" + res.status + "): " + res.rawText,
+    );
+  }
+  var out = [];
+  var rows = Array.isArray(res.data) ? res.data : [];
+  for (var r = 0; r < rows.length; r++) {
+    if (rows[r] && rows[r].document) {
+      var docObj = fsFromDoc(rows[r].document);
+      if (docObj && docObj.id) {
         out.push(docObj);
       }
     }
@@ -4592,8 +4843,100 @@ function spExtractFirstOrderSec(docOrOrder, fallbackSec) {
   return Math.floor(Number(fallbackSec) || Date.now() / 1000);
 }
 
+function spNormalizeDeadlineHari(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  var n = parseInt(raw, 10);
+  if (!isFinite(n) || n < 1) return null;
+  return Math.min(365, n);
+}
+
+function spIsShopeeShippedOrClosed(doc) {
+  if (!doc || typeof doc !== "object") return false;
+  var code = String(doc.shopeeOrderStatus || "").toUpperCase().trim();
+  if (
+    code === "SHIPPED" ||
+    code === "TO_CONFIRM_RECEIVE" ||
+    code === "COMPLETED" ||
+    code === "CANCELLED" ||
+    code === "IN_CANCEL" ||
+    code === "TO_RETURN"
+  ) {
+    return true;
+  }
+  var lbl = String(doc.namaStatusShopee || "").toLowerCase().trim();
+  return (
+    lbl === "dikirim" ||
+    lbl === "menunggu konfirmasi" ||
+    lbl === "selesai" ||
+    lbl === "dibatalkan" ||
+    lbl === "pengajuan batal" ||
+    lbl === "pengembalian"
+  );
+}
+
+function spResolveOrderDeadlineDays(orderOrItems, kategoriList, defaultDays) {
+  var fallback = Number(defaultDays) > 0 ? Number(defaultDays) : 7;
+  var kats = Array.isArray(kategoriList) ? kategoriList : [];
+  if (!kats.length || !orderOrItems) return fallback;
+
+  var byId = {};
+  var byName = {};
+  for (var i = 0; i < kats.length; i++) {
+    var k = kats[i];
+    if (!k) continue;
+    var dh = spNormalizeDeadlineHari(k.deadlineHari);
+    if (!dh) continue;
+    if (k.id) byId[String(k.id).trim()] = dh;
+    if (k.namaKategori) byName[String(k.namaKategori).trim().toLowerCase()] = dh;
+  }
+
+  var items = Array.isArray(orderOrItems)
+    ? orderOrItems
+    : Array.isArray(orderOrItems.produkItems)
+      ? orderOrItems.produkItems
+      : [];
+  var matchedDays = [];
+
+  for (var j = 0; j < items.length; j++) {
+    var it = items[j];
+    if (!it) continue;
+    var kid = it.kategoriId ? String(it.kategoriId).trim() : "";
+    var kname = it.namaKategori ? String(it.namaKategori).trim().toLowerCase() : "";
+    if (kid && byId[kid]) {
+      matchedDays.push(byId[kid]);
+    } else if (kname && byName[kname]) {
+      matchedDays.push(byName[kname]);
+    }
+  }
+
+  if (
+    !matchedDays.length &&
+    !Array.isArray(orderOrItems) &&
+    typeof orderOrItems === "object"
+  ) {
+    var topKid = orderOrItems.kategoriId
+      ? String(orderOrItems.kategoriId).trim()
+      : "";
+    var topKat = orderOrItems.namaKategori
+      ? String(orderOrItems.namaKategori).trim()
+      : "";
+    if (topKid && byId[topKid]) {
+      matchedDays.push(byId[topKid]);
+    } else if (topKat) {
+      var parts = topKat.split(",");
+      for (var p = 0; p < parts.length; p++) {
+        var clean = String(parts[p] || "").trim().toLowerCase();
+        if (clean && byName[clean]) matchedDays.push(byName[clean]);
+      }
+    }
+  }
+
+  if (!matchedDays.length) return fallback;
+  return Math.min.apply(null, matchedDays);
+}
+
 function spComputeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days) {
-  var addDays = Number(days) > 0 ? Number(days) : 9;
+  var addDays = Number(days) > 0 ? Number(days) : 7;
   var baseSec = spExtractFirstOrderSec(docOrOrder, fallbackSec);
   return spFormatYmdJakarta(baseSec + addDays * 86400);
 }
@@ -4885,12 +5228,14 @@ function syncShopeeOrdersToFirestore(options) {
       }
     }
 
-    // 5. Proteksi Kuota: muat master_* secara lazy HANYA jika ada pesanan baru atau perubahan status terlacak
+    // 5. Proteksi Kuota: muat master_* secara lazy
+    var kategoriList = fsListCollection("master_kategori_produk");
     var masterCache = null;
 
     if (newOrders.length > 0) {
       masterCache = {
         produkList: fsListCollection("master_produk"),
+        kategoriList: kategoriList,
         expedisiList: fsListCollection("master_expedisi"),
         asalList: fsListCollection("master_asal_pesanan"),
         statusShopeeList: fsListCollection("master_status_shopee"),
@@ -5055,11 +5400,16 @@ function syncShopeeOrdersToFirestore(options) {
         var uniqueKat = [];
         var seenKat = {};
         var uniqueProdNames = [];
+        var seenProdNames = {};
         var uniqueTplNames = [];
         var seenTpl = {};
         for (var q = 0; q < cleanItems.length; q++) {
           totalQty += cleanItems[q].jumlahProduk;
-          uniqueProdNames.push(cleanItems[q].namaProduk);
+          var pKey = String(cleanItems[q].namaProduk || "").trim().toLowerCase();
+          if (pKey && !seenProdNames[pKey]) {
+            seenProdNames[pKey] = true;
+            uniqueProdNames.push(cleanItems[q].namaProduk);
+          }
           if (cleanItems[q].namaKategori && !seenKat[cleanItems[q].namaKategori]) {
             seenKat[cleanItems[q].namaKategori] = true;
             uniqueKat.push(cleanItems[q].namaKategori);
@@ -5079,7 +5429,16 @@ function syncShopeeOrdersToFirestore(options) {
             "Pembeli Shopee",
           150,
         );
-        var deadlineYmd = spComputeDeadlineAfterDaysYmd(order, nowSec, 9);
+        var orderDeadlineDays = spResolveOrderDeadlineDays(
+          cleanItems,
+          kategoriList,
+          7,
+        );
+        var deadlineYmd = spComputeDeadlineAfterDaysYmd(
+          order,
+          nowSec,
+          orderDeadlineDays,
+        );
         var totalAmountVal = Math.max(
           0,
           Math.round(Number(order.total_amount) || sumOfTotalHargaItem),
@@ -5099,8 +5458,8 @@ function syncShopeeOrdersToFirestore(options) {
           produkItems: cleanItems,
           produkId: firstItem.produkId,
           namaProduk:
-            cleanItems.length === 1
-              ? firstItem.namaProduk
+            uniqueProdNames.length <= 1
+              ? uniqueProdNames[0] || firstItem.namaProduk
               : uniqueProdNames.join(" + "),
           kategoriId: firstItem.kategoriId,
           namaKategori: uniqueKat.join(", "),
@@ -5139,6 +5498,7 @@ function syncShopeeOrdersToFirestore(options) {
           shopeeUpdateTime: Number(order.update_time) || nowSec,
           shopeeShipByDate: Number(order.ship_by_date) || 0,
           shopeeBuyerUsername: String(order.buyer_username || ""),
+          shopeeBuyerUserId: Number(order.buyer_user_id) || 0,
           shopeeFinancial: calc.shopeeFinancial,
           profitSummary: calc.profitSummary,
           shopeeSyncedAt: fsTimestamp(),
@@ -5228,15 +5588,38 @@ function syncShopeeOrdersToFirestore(options) {
           "updatedAt",
         ];
 
-        if (!String(existingOrderDoc.tanggalDeadline || "").trim()) {
-          statusPatchPayload.tanggalDeadline = spComputeDeadlineAfterDaysYmd(
+        if (
+          upd.latestOrder &&
+          Number(upd.latestOrder.buyer_user_id) > 0 &&
+          !existingOrderDoc.shopeeBuyerUserId
+        ) {
+          statusPatchPayload.shopeeBuyerUserId = Number(
+            upd.latestOrder.buyer_user_id,
+          );
+          statusPatchMask.push("shopeeBuyerUserId");
+        }
+
+        if (!existingOrderDoc.deadlineManualOverride) {
+          var updDays = spResolveOrderDeadlineDays(
+            existingOrderDoc,
+            kategoriList,
+            7,
+          );
+          var expectedUpdYmd = spComputeDeadlineAfterDaysYmd(
             upd.latestOrder || existingOrderDoc,
             nowSec,
-            9,
+            updDays,
           );
-          statusPatchMask.push("tanggalDeadline");
-          deadlinePatchedIds[existingOrderDoc.id] = true;
-          stats.deadlineUpdatedCount += 1;
+          if (
+            expectedUpdYmd &&
+            String(existingOrderDoc.tanggalDeadline || "").trim() !==
+              expectedUpdYmd
+          ) {
+            statusPatchPayload.tanggalDeadline = expectedUpdYmd;
+            statusPatchMask.push("tanggalDeadline");
+            deadlinePatchedIds[existingOrderDoc.id] = true;
+            stats.deadlineUpdatedCount += 1;
+          }
         }
 
         fsSetDoc(
@@ -5248,40 +5631,43 @@ function syncShopeeOrdersToFirestore(options) {
       }
     }
 
-    // 7. Pastikan pesanan lama / yang belum memiliki `tanggalDeadline` ikut diperbarui otomatis (+9 hari)
+    // 7. Pastikan pesanan aktif (yang belum selesai & belum diatur manual) otomatis menyesuaikan `tanggalDeadline` sesuai kategori (default 7 hari)
     var missingDeadlineEntries = [];
     var seenMissingDeadlineId = {};
-    function queueMissingDeadlineDoc(docObj) {
+    function queueDeadlineSyncDoc(docObj) {
       if (!docObj || !docObj.id) return;
+      if (docObj.statusSelesai === true || docObj.deadlineManualOverride === true) return;
+      if (spIsShopeeShippedOrClosed(docObj)) return;
       if (deadlinePatchedIds[docObj.id] || seenMissingDeadlineId[docObj.id]) return;
-      if (String(docObj.tanggalDeadline || "").trim()) return;
       seenMissingDeadlineId[docObj.id] = true;
       var snKey = docObj.shopeeOrderSn ? String(docObj.shopeeOrderSn).trim() : "";
       var freshSrc = snKey && freshOrderBySn[snKey] ? freshOrderBySn[snKey] : null;
-      var ymd = spComputeDeadlineAfterDaysYmd(freshSrc || docObj, nowSec, 9);
-      if (ymd) {
+      var days = spResolveOrderDeadlineDays(docObj, kategoriList, 7);
+      var ymd = spComputeDeadlineAfterDaysYmd(freshSrc || docObj, nowSec, days);
+      var curYmd = String(docObj.tanggalDeadline || "").trim();
+      if (ymd && curYmd !== ymd) {
         missingDeadlineEntries.push({ id: docObj.id, tanggalDeadline: ymd });
       }
     }
 
     for (var tmIdx = 0; tmIdx < trackedOrders.length; tmIdx++) {
-      queueMissingDeadlineDoc(trackedOrders[tmIdx]);
+      queueDeadlineSyncDoc(trackedOrders[tmIdx]);
     }
     var exMapKeys = Object.keys(existingMap);
     for (var emIdx = 0; emIdx < exMapKeys.length; emIdx++) {
       var emDoc = existingMap[exMapKeys[emIdx]];
       if (emDoc && emDoc.namaPemesan !== undefined) {
-        queueMissingDeadlineDoc(emDoc);
+        queueDeadlineSyncDoc(emDoc);
       }
     }
     try {
-      var dbMissingDocs = fsFindPesananMissingDeadline(300);
-      for (var dmIdx = 0; dmIdx < dbMissingDocs.length; dmIdx++) {
-        queueMissingDeadlineDoc(dbMissingDocs[dmIdx]);
+      var dbActiveDocs = fsFindActivePesananForDeadlineSync(300);
+      for (var dmIdx = 0; dmIdx < dbActiveDocs.length; dmIdx++) {
+        queueDeadlineSyncDoc(dbActiveDocs[dmIdx]);
       }
     } catch (missingErr) {
       Logger.log(
-        "Lewati backfill tanggalDeadline tambahan: " +
+        "Lewati sinkronisasi tanggalDeadline tambahan: " +
           ((missingErr && missingErr.message) || missingErr),
       );
     }
@@ -5299,7 +5685,7 @@ function syncShopeeOrdersToFirestore(options) {
       stats.updatedCount +
       " status diperbarui" +
       (stats.deadlineUpdatedCount
-        ? ", " + stats.deadlineUpdatedCount + " deadline +9 hari diisi"
+        ? ", " + stats.deadlineUpdatedCount + " deadline disesuaikan"
         : "") +
       ", " +
       stats.skippedCount +

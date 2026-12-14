@@ -122,6 +122,9 @@ export const ZcpShopeeGatewayService = {
       { enabled: Boolean(enabled) },
       overrideConfig
     );
+  },
+  fetchBuyerChat: function (payload, overrideConfig) {
+    return postToGas('shopeeFetchBuyerChat', payload || {}, overrideConfig);
   }
 };
 

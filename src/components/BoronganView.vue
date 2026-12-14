@@ -521,20 +521,15 @@
             <td data-label="Pesanan & Produk">
               <div style="font-weight: 700;">{{ order.namaPemesan }}</div>
               <div v-if="getOrderProdukItems(order).length <= 1" class="form-hint" style="margin-top: 2px;">
-                {{ order.namaProduk }} &bull;
+                {{ getCompactOrderSummary(order) }} &bull;
                 <strong>{{ getOrderTotalQty(order) }} pcs</strong> &times;
                 <strong>{{ getOrderSisiCount(order) }} sisi</strong> =
                 <strong>{{ getOrderTotalSisi(order) }} sisi</strong>
                 <span v-if="order.namaAsalPesanan"> &bull; {{ order.namaAsalPesanan }}</span>
               </div>
               <div v-else class="form-hint" style="margin-top: 3px;">
-                <div v-for="(it, pIdx) in getOrderProdukItems(order)" :key="it.itemId || pIdx">
-                  #{{ pIdx + 1 }} {{ it.namaProduk }}:
-                  <strong>{{ it.jumlahProduk }} pcs</strong> &times;
-                  <strong>{{ it.namaSisi.length }} sisi</strong> =
-                  <strong>{{ it.jumlahProduk * it.namaSisi.length }} sisi</strong>
-                </div>
-                <div style="margin-top: 2px;">
+                <div>
+                  {{ getCompactOrderSummary(order) }} &bull;
                   Total: <strong>{{ getOrderTotalQty(order) }} pcs</strong> &bull;
                   <strong>{{ getOrderTotalSisi(order) }} sisi</strong>
                   <span v-if="order.namaAsalPesanan"> &bull; {{ order.namaAsalPesanan }}</span>
@@ -1487,6 +1482,12 @@ export default {
     defaultPageSize: {
       type: [Number, String],
       default: 10
+    },
+    produkList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
     }
   },
   emits: ['notify', 'request-confirm', 'go-master', 'go-absensi'],
@@ -2173,15 +2174,21 @@ export default {
       }
       return Number(order && order.jumlahProduk) || 0;
     },
+    getCompactOrderSummary: function (order) {
+      if (ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary(order);
+      }
+      return (order && order.namaProduk) || '-';
+    },
     getOrderTotalSisi: function (order) {
       if (ZcpPesananService && ZcpPesananService.getOrderTotalSisi) {
-        return ZcpPesananService.getOrderTotalSisi(order);
+        return ZcpPesananService.getOrderTotalSisi(order, this.produkList);
       }
       return (Number(order && order.jumlahProduk) || 0) * this.getOrderSisiCount(order);
     },
     getKontribusiEntrySisi: function (order, entry) {
       if (ZcpPesananService && ZcpPesananService.getKontribusiEntrySisi) {
-        return ZcpPesananService.getKontribusiEntrySisi(order, entry);
+        return ZcpPesananService.getKontribusiEntrySisi(order, entry, this.produkList);
       }
       return (Number(entry && entry.qty) || 0) * this.getOrderSisiCount(order);
     },
@@ -2201,7 +2208,7 @@ export default {
         return this.changeModalItems.reduce(function (sum, it, idx) {
           var k = it.itemId || 'item_' + (idx + 1);
           var q = Math.max(0, parseInt(row.itemQtys && row.itemQtys[k], 10) || 0);
-          var sc = Array.isArray(it.namaSisi) ? it.namaSisi.length : 0;
+          var sc = Array.isArray(it.namaSisi) && it.namaSisi.length > 0 ? it.namaSisi.length : 1;
           return sum + q * sc;
         }, 0);
       }
@@ -2210,9 +2217,13 @@ export default {
     getOrderSisiCount: function (order) {
       var items = this.getOrderProdukItems(order);
       if (items.length === 1) {
-        return Array.isArray(items[0].namaSisi) ? items[0].namaSisi.length : 0;
+        return Array.isArray(items[0].namaSisi) && items[0].namaSisi.length > 0
+          ? items[0].namaSisi.length
+          : 1;
       }
-      return Array.isArray(order && order.namaSisi) ? order.namaSisi.length : 0;
+      return Array.isArray(order && order.namaSisi) && order.namaSisi.length > 0
+        ? order.namaSisi.length
+        : 1;
     },
     getRequestEntrySisi: function (req, entry) {
       if (!req || !entry) return 0;

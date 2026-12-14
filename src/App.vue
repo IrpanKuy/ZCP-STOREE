@@ -98,11 +98,13 @@
       <dashboard-view
         v-if="currentPage === 'dashboard'"
         :pesanan-list="pesananList"
+        :urgent-orders="dashboardUrgentOrders"
         :produk-list="produkList"
         :expedisi-list="expedisiList"
-        :sablon-list="sablonList"
+        :sablon-list="dashboardRecentSablons.length ? dashboardRecentSablons : sablonList"
         :stats="dashboardStats"
         :loading="loadingPesanan"
+        :loading-sablon="loadingSablon"
         :drive-ready="driveReady"
         @navigate="navigatePage"
       ></dashboard-view>
@@ -217,6 +219,7 @@
       <borongan-view
         v-else-if="currentPage === 'gaji'"
         :pesanan-list="pesananList"
+        :produk-list="produkList"
         :requests-list="boronganRequestsList"
         :staff-list="staffList"
         :users-list="usersList"
@@ -603,6 +606,8 @@ export default {
       helperList: [],
       tugasHelperList: [],
       pesananList: [],
+      dashboardUrgentOrders: [],
+      dashboardRecentSablons: [],
       sablonList: [],
       boronganRequestsList: [],
       absensiList: [],
@@ -1385,7 +1390,7 @@ export default {
             this.loadMasterAsalPesanan(true);
             this.loadMasterStatusShopee(true);
           }
-          if (res.createdCount || res.updatedCount) {
+          if (res.createdCount || res.updatedCount || res.deadlineUpdatedCount) {
             this.refreshSidebarCounts(true);
             if (this.currentPage === 'pesanan' || this.currentPage === 'operasional') {
               this.refreshPesananStats();
@@ -1411,6 +1416,9 @@ export default {
                 ' pesanan baru, ' +
                 (res.updatedCount || 0) +
                 ' diperbarui' +
+                (res.deadlineUpdatedCount
+                  ? ', ' + res.deadlineUpdatedCount + ' deadline disesuaikan'
+                  : '') +
                 (res.mastersCreated || res.templatesCreated
                   ? ' (' +
                     (res.mastersCreated || 0) +
@@ -1532,6 +1540,48 @@ export default {
         // Abaikan jika gagal hitung agregasi sablon
       }
     },
+    loadDashboardHighlights: async function () {
+      this.loadingPesanan = true;
+      this.loadingSablon = true;
+      try {
+        var orderRes = await ZcpPesananService.queryPesananServer(
+          { statusFilter: 'active', showCompleted: false, prioritizeDeadline: true },
+          { pageSize: 10 }
+        );
+        var items = (orderRes && Array.isArray(orderRes.items) ? orderRes.items : []) || [];
+        this.dashboardUrgentOrders = items;
+        this.pesananList = items;
+        this.hasMorePesanan = false;
+      } catch (err) {
+        try {
+          var fallback = await ZcpPesananService.fetchRecentPesanan(8);
+          this.pesananList = fallback || [];
+          this.dashboardUrgentOrders = (fallback || []).filter(function (o) {
+            return !o.statusSelesai;
+          });
+        } catch (fallbackErr) {
+          this.addToast({
+            type: 'error',
+            message: 'Gagal memuat pesanan prioritas: ' + ((fallbackErr && fallbackErr.message) || 'Akses ditolak')
+          });
+        }
+      } finally {
+        this.loadingPesanan = false;
+      }
+
+      try {
+        var sablons =
+          ZcpSablonService && typeof ZcpSablonService.fetchRecentSablon === 'function'
+            ? await ZcpSablonService.fetchRecentSablon(8)
+            : [];
+        this.dashboardRecentSablons = sablons || [];
+        this.sablonList = sablons || [];
+      } catch (e) {
+        // Abaikan jika gagal memuat ringkasan sablon
+      } finally {
+        this.loadingSablon = false;
+      }
+    },
     loadRecentPesananForDashboard: async function (limitCount) {
       this.loadingPesanan = true;
       try {
@@ -1567,7 +1617,7 @@ export default {
 
       if (pageKey === 'dashboard') {
         this.refreshDashboardStats();
-        this.loadRecentPesananForDashboard(6);
+        this.loadDashboardHighlights();
         return;
       }
 
@@ -1643,6 +1693,7 @@ export default {
       if (pageKey === 'gaji' || pageKey === 'borongan') {
         this.pesananLimit = 300;
         this.subscribePesananList({ statusSelesai: true });
+        this.loadMasterProduk(false);
         this.subscribeBoronganRequestsList();
         this.subscribeAbsensiList();
         this.subscribeAbsensiWeeksList();

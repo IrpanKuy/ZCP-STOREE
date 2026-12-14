@@ -165,7 +165,7 @@
     <div class="panel-toolbar">
       <div class="panel-heading">
         <h2>Jadwal &amp; Progres Operasional</h2>
-        <p>Pantau deadline, detail produk, progres sablon tiap sisi, serta atur kontribusi karyawan sebelum menyelesaikan pesanan.</p>
+        <p>Pantau deadline, jumlah print sablon, dan kontribusi produksi karyawan.</p>
       </div>
 
       <div class="panel-actions">
@@ -396,8 +396,9 @@
         :key="order.id"
         class="shopee-order-card"
         :class="{
-          'is-overdue': !order.statusSelesai && deadlineBadgeMeta(order).cls === 'danger',
-          'is-soon': !order.statusSelesai && deadlineBadgeMeta(order).cls === 'warn',
+          'is-shopee-shipped': !order.statusSelesai && isShopeeShippedOrClosed(order),
+          'is-overdue': !order.statusSelesai && !isShopeeShippedOrClosed(order) && deadlineBadgeMeta(order).cls === 'danger',
+          'is-soon': !order.statusSelesai && !isShopeeShippedOrClosed(order) && deadlineBadgeMeta(order).cls === 'warn',
           'is-selected': !isKaryawan && isSelected(order.id)
         }"
       >
@@ -477,16 +478,20 @@
               <span>{{ resolveOrderStatusShopeeName(order) }}</span>
             </span>
 
+            <span
+              class="print-count-badge"
+              :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
+              title="Jumlah print sablon tercatat untuk pesanan ini"
+            >
+              <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
+              <span>Print: {{ getOrderPrintCount(order) }}x</span>
+            </span>
+
             <span class="status-badge" :class="deadlineBadgeMeta(order).cls">
               <span class="material-symbols-rounded" style="font-size: 14px;">
                 {{ deadlineBadgeMeta(order).icon }}
               </span>
               <span>{{ deadlineBadgeMeta(order).text }}</span>
-            </span>
-
-            <span v-if="order.anggapSablonSelesai" class="status-badge done">
-              <span class="material-symbols-rounded" style="font-size: 14px;">done_all</span>
-              <span>Sablon Selesai (100%)</span>
             </span>
           </div>
         </div>
@@ -545,23 +550,6 @@
                     SKU: {{ pItem.modelSku }}
                   </span>
                 </div>
-
-                <div class="shopee-item-side-row">
-                  <template v-if="getResolvedItemSides(pItem).length">
-                    <span
-                      v-for="sideChip in getResolvedItemSides(pItem)"
-                      :key="(pItem.itemId || pIdx) + '_chip_' + sideChip"
-                      class="chip"
-                      style="padding: 1px 8px; font-size: 11px;"
-                    >
-                      {{ sideChip }}
-                    </span>
-                  </template>
-                  <span v-else class="shopee-item-no-side-badge">
-                    <span class="material-symbols-rounded" style="font-size: 12px;">block</span>
-                    <span>Tanpa Sisi Sablon</span>
-                  </span>
-                </div>
               </div>
 
               <div class="shopee-item-qty">
@@ -573,15 +561,28 @@
             </div>
           </div>
 
-          <div v-if="(order.fileDesigns && order.fileDesigns.length) || order.catatan" class="shopee-order-extras">
-            <div v-if="order.fileDesigns && order.fileDesigns.length">
+          <div
+            v-if="(order.fileDesigns && order.fileDesigns.length) || order.catatan || isShopeeOrder(order)"
+            class="shopee-order-extras"
+          >
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <button
+                v-if="order.fileDesigns && order.fileDesigns.length"
                 type="button"
                 class="btn btn-secondary btn-sm"
                 @click="openFilePreview(order)"
               >
                 <span class="material-symbols-rounded" style="font-size: 15px;">attach_file</span>
                 <span>Preview File Desain ({{ order.fileDesigns.length }} File)</span>
+              </button>
+              <button
+                v-if="isShopeeOrder(order)"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="openBuyerChatModal(order)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 15px;">chat</span>
+                <span>Chat Pembeli</span>
               </button>
             </div>
             <div v-if="order.catatan" class="shopee-order-note-box">
@@ -591,11 +592,11 @@
           </div>
         </div>
 
-        <!-- BOTTOM SECTION: 100% Preserved Sablon & Operasional Controls -->
+        <!-- BOTTOM SECTION: Preserved Operasional Controls -->
         <div class="ops-sablon-section">
-          <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
+          <div class="op-controls-grid-row">
             <!-- Ringkasan Kontribusi Karyawan -->
-            <div style="flex: 1 1 250px; min-width: 0;">
+            <div class="op-kontribusi-col">
               <div class="kontribusi-inline-row" style="margin-top: 0;">
                 <span
                   class="status-badge"
@@ -604,9 +605,6 @@
                   <span class="material-symbols-rounded" style="font-size: 14px;">group</span>
                   <span>
                     Kontribusi: {{ getKontribusiTotal(order) }}/{{ getOrderTotalQty(order) }} pcs
-                    <template v-if="getOrderTotalSisi(order) > 0">
-                      ({{ getKontribusiTotalSisi(order) }}/{{ getOrderTotalSisi(order) }} sisi)
-                    </template>
                   </span>
                 </span>
                 <span
@@ -615,9 +613,6 @@
                   class="chip"
                 >
                   {{ k.nama }}: <strong>{{ k.qty }} pcs</strong>
-                  <span v-if="getKontribusiEntrySisi(order, k) > 0" class="chip-sisi-sub">
-                    ({{ getKontribusiEntrySisi(order, k) }} sisi)
-                  </span>
                 </span>
               </div>
             </div>
@@ -666,6 +661,13 @@
 
             <!-- Aksi Kontribusi & Tandai Selesai (Sejajar Horizontal / X) -->
             <div class="op-action-col op-action-wrap">
+              <span v-if="isShopeeShippedOrClosed(order)" class="op-action-hint is-shipped-ready">
+                <span class="material-symbols-rounded" style="font-size: 14px;">verified</span>
+                <span>Pesanan sudah dikirim/selesai &bull; deadline tidak dianggap</span>
+              </span>
+              <span v-else-if="!isKontribusiComplete(order)" class="op-action-hint">
+                Kontribusi {{ getKontribusiTotal(order) }}/{{ getOrderTotalQty(order) }} pcs
+              </span>
               <div class="op-action-row">
                 <button
                   type="button"
@@ -683,92 +685,9 @@
                   :title="getSelesaiButtonTooltip(order)"
                   @click="handleToggleSelesai(order)"
                 >
-                  <span class="material-symbols-rounded" style="font-size: 18px;">
-                    {{ isShopeeShippedOrClosed(order) ? 'lock' : 'check_circle' }}
-                  </span>
+                  <span class="material-symbols-rounded" style="font-size: 18px;">check_circle</span>
                   <span>Pesanan Selesai</span>
                 </button>
-              </div>
-              <span v-if="isShopeeShippedOrClosed(order)" class="op-action-hint is-locked">
-                <span class="material-symbols-rounded" style="font-size: 14px;">lock</span>
-                <span>Status Shopee sudah dikirim/selesai — tombol Pesanan Selesai dikunci</span>
-              </span>
-              <span v-else-if="!isKontribusiComplete(order)" class="op-action-hint">
-                Kontribusi {{ getKontribusiTotal(order) }}/{{ getOrderTotalQty(order) }} pcs
-              </span>
-            </div>
-          </div>
-
-          <!-- Indikator Progres Sablon Per Sisi + Toggle Anggap Sablon Selesai -->
-          <div class="op-sisi-section" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-surface);">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="form-hint" style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px;">
-                  Progres Sablon Per Sisi
-                </span>
-                <span v-if="getOrderLinkedSablonCount(order) > 0" class="badge-count" style="font-size: 11px; padding: 2px 8px;">
-                  {{ getOrderLinkedSablonCount(order) }} jadwal sablon
-                </span>
-              </div>
-
-              <button
-                v-if="!isKaryawan && hasOrderAnySide(order)"
-                type="button"
-                class="toggle-switch-inline"
-                :class="{ 'is-on': order.anggapSablonSelesai }"
-                role="switch"
-                :aria-checked="Boolean(order.anggapSablonSelesai)"
-                :disabled="Boolean(togglingSablonMap[order.id])"
-                title="Jika ON, progres seluruh sisi sablon pada pesanan ini dianggap 100% selesai"
-                @click="onToggleAnggapSablonSelesai(order)"
-              >
-                <span class="toggle-switch-track">
-                  <span class="toggle-switch-thumb"></span>
-                </span>
-                <span class="toggle-switch-label">
-                  Anggap Semua Sablon Selesai: {{ order.anggapSablonSelesai ? 'ON' : 'OFF' }}
-                </span>
-              </button>
-            </div>
-
-            <div
-              v-for="(pItem, pIdx) in getOrderProdukItems(order)"
-              :key="(pItem.itemId || pIdx) + '_sisi_grp'"
-              class="op-produk-sisi-group"
-            >
-              <div v-if="getOrderProdukItems(order).length > 1" class="op-produk-sisi-head">
-                <span class="pesanan-produk-index">#{{ pIdx + 1 }}</span>
-                <strong>{{ pItem.namaProduk }}</strong>
-                <span class="badge-count" style="font-size: 11px;">{{ pItem.jumlahProduk }} pcs</span>
-                <span v-if="getItemVariantDisplay(pItem)" class="form-hint">({{ getItemVariantDisplay(pItem) }})</span>
-              </div>
-
-              <template v-if="getResolvedItemSides(pItem).length">
-                <div
-                  v-for="sisi in getResolvedItemSides(pItem)"
-                  :key="(pItem.itemId || pIdx) + '_' + sisi"
-                  class="op-sisi-row"
-                >
-                  <div class="op-sisi-label">
-                    <span class="chip">{{ sisi }}</span>
-                  </div>
-                  <div class="op-progress-wrap">
-                    <div class="op-progress-track">
-                      <div
-                        class="op-progress-fill"
-                        :class="{ complete: getItemSideDoneCount(order, pItem, pIdx, sisi) >= pItem.jumlahProduk }"
-                        :style="{ width: getSidePercent(getItemSideDoneCount(order, pItem, pIdx, sisi), pItem.jumlahProduk) + '%' }"
-                      ></div>
-                    </div>
-                  </div>
-                  <div class="op-sisi-count">
-                    <strong>{{ getItemSideDoneCount(order, pItem, pIdx, sisi) }}/{{ pItem.jumlahProduk }}</strong> selesai
-                  </div>
-                </div>
-              </template>
-              <div v-else class="form-hint" style="display: flex; align-items: center; gap: 6px; padding: 2px 0;">
-                <span class="shopee-item-no-side-badge">Tanpa Sisi</span>
-                <span>Tidak memerlukan progres sablon per sisi.</span>
               </div>
             </div>
           </div>
@@ -863,14 +782,18 @@
                 <span>{{ resolveOrderStatusShopeeName(order) }}</span>
               </span>
 
+              <span
+                class="print-count-badge"
+                :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
+                title="Jumlah print sablon tercatat untuk pesanan ini"
+              >
+                <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
+                <span>Print: {{ getOrderPrintCount(order) }}x</span>
+              </span>
+
               <span class="status-badge done">
                 <span class="material-symbols-rounded" style="font-size: 14px;">check_circle</span>
                 <span>Selesai</span>
-              </span>
-
-              <span v-if="order.anggapSablonSelesai" class="status-badge done">
-                <span class="material-symbols-rounded" style="font-size: 14px;">done_all</span>
-                <span>Sablon Selesai (100%)</span>
               </span>
 
               <span class="completed-by-tag">
@@ -934,23 +857,6 @@
                       SKU: {{ pItem.modelSku }}
                     </span>
                   </div>
-
-                  <div class="shopee-item-side-row">
-                    <template v-if="getResolvedItemSides(pItem).length">
-                      <span
-                        v-for="sideChip in getResolvedItemSides(pItem)"
-                        :key="(pItem.itemId || pIdx) + '_dchip_' + sideChip"
-                        class="chip"
-                        style="padding: 1px 8px; font-size: 11px;"
-                      >
-                        {{ sideChip }}
-                      </span>
-                    </template>
-                    <span v-else class="shopee-item-no-side-badge">
-                      <span class="material-symbols-rounded" style="font-size: 12px;">block</span>
-                      <span>Tanpa Sisi Sablon</span>
-                    </span>
-                  </div>
                 </div>
 
                 <div class="shopee-item-qty">
@@ -962,15 +868,28 @@
               </div>
             </div>
 
-            <div v-if="(order.fileDesigns && order.fileDesigns.length) || order.catatan" class="shopee-order-extras">
-              <div v-if="order.fileDesigns && order.fileDesigns.length">
+            <div
+              v-if="(order.fileDesigns && order.fileDesigns.length) || order.catatan || isShopeeOrder(order)"
+              class="shopee-order-extras"
+            >
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <button
+                  v-if="order.fileDesigns && order.fileDesigns.length"
                   type="button"
                   class="btn btn-secondary btn-sm"
                   @click="openFilePreview(order)"
                 >
                   <span class="material-symbols-rounded" style="font-size: 15px;">attach_file</span>
                   <span>Preview File Desain ({{ order.fileDesigns.length }} File)</span>
+                </button>
+                <button
+                  v-if="isShopeeOrder(order)"
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  @click="openBuyerChatModal(order)"
+                >
+                  <span class="material-symbols-rounded" style="font-size: 15px;">chat</span>
+                  <span>Chat Pembeli</span>
                 </button>
               </div>
               <div v-if="order.catatan" class="shopee-order-note-box">
@@ -982,8 +901,8 @@
 
           <!-- BOTTOM SECTION: Preserved Operasional Controls (Done) -->
           <div class="ops-sablon-section">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
-              <div style="flex: 1 1 250px; min-width: 0;">
+            <div class="op-controls-grid-row">
+              <div class="op-kontribusi-col">
                 <div v-if="order.kontribusi && order.kontribusi.length" class="kontribusi-inline-row" style="margin-top: 0;">
                   <span class="form-hint" style="font-weight: 600;">Kontribusi:</span>
                   <span
@@ -992,9 +911,6 @@
                     class="chip"
                   >
                     {{ k.nama }}: <strong>{{ k.qty }} pcs</strong>
-                    <span v-if="getKontribusiEntrySisi(order, k) > 0" class="chip-sisi-sub">
-                      ({{ getKontribusiEntrySisi(order, k) }} sisi)
-                    </span>
                   </span>
                 </div>
               </div>
@@ -1056,58 +972,6 @@
                 <span v-if="!canUndoSelesai(order)" class="op-action-hint">
                   Selesai oleh {{ order.completedByName || 'Admin' }}. Hanya Superadmin yang dapat membatalkan.
                 </span>
-              </div>
-            </div>
-
-            <!-- Progres Sablon Per Sisi (Done) -->
-            <div class="op-sisi-section" style="border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-surface);">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <span class="form-hint" style="font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; font-size: 11px;">
-                  Progres Sablon Per Sisi
-                </span>
-                <span v-if="getOrderLinkedSablonCount(order) > 0" class="badge-count" style="font-size: 11px; padding: 2px 8px;">
-                  {{ getOrderLinkedSablonCount(order) }} jadwal sablon
-                </span>
-              </div>
-
-              <div
-                v-for="(pItem, pIdx) in getOrderProdukItems(order)"
-                :key="(pItem.itemId || pIdx) + '_done_sisi_grp'"
-                class="op-produk-sisi-group"
-              >
-                <div v-if="getOrderProdukItems(order).length > 1" class="op-produk-sisi-head">
-                  <span class="pesanan-produk-index">#{{ pIdx + 1 }}</span>
-                  <strong>{{ pItem.namaProduk }}</strong>
-                  <span class="badge-count" style="font-size: 11px;">{{ pItem.jumlahProduk }} pcs</span>
-                  <span v-if="getItemVariantDisplay(pItem)" class="form-hint">({{ getItemVariantDisplay(pItem) }})</span>
-                </div>
-
-                <template v-if="getResolvedItemSides(pItem).length">
-                  <div
-                    v-for="sisi in getResolvedItemSides(pItem)"
-                    :key="(pItem.itemId || pIdx) + '_' + sisi"
-                    class="op-sisi-row"
-                  >
-                    <div class="op-sisi-label">
-                      <span class="chip">{{ sisi }}</span>
-                    </div>
-                    <div class="op-progress-wrap">
-                      <div class="op-progress-track">
-                        <div
-                          class="op-progress-fill complete"
-                          :style="{ width: getSidePercent(getItemSideDoneCount(order, pItem, pIdx, sisi), pItem.jumlahProduk) + '%' }"
-                        ></div>
-                      </div>
-                    </div>
-                    <div class="op-sisi-count">
-                      <strong>{{ getItemSideDoneCount(order, pItem, pIdx, sisi) }}/{{ pItem.jumlahProduk }}</strong> selesai
-                    </div>
-                  </div>
-                </template>
-                <div v-else class="form-hint" style="display: flex; align-items: center; gap: 6px; padding: 2px 0;">
-                  <span class="shopee-item-no-side-badge">Tanpa Sisi</span>
-                  <span>Tidak memerlukan progres sablon per sisi.</span>
-                </div>
               </div>
             </div>
           </div>
@@ -1178,15 +1042,9 @@
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title">Atur Kontribusi Produksi</h3>
+          <h3 class="modal-title">Atur Kontribusi</h3>
           <div class="form-hint">
-            {{ kontribusiModal.order.namaPemesan }} — {{ kontribusiModal.order.namaProduk }}
-            <template v-if="!kontribusiModalIsMulti">
-              (Target: {{ getOrderTotalQty(kontribusiModal.order) }} pcs &times; {{ kontribusiModalSisiCount }} sisi = <strong>{{ kontribusiModalTargetSisi }} sisi</strong>)
-            </template>
-            <template v-else>
-              (Total Target: {{ getOrderTotalQty(kontribusiModal.order) }} pcs &bull; <strong>{{ kontribusiModalTargetSisi }} sisi</strong> dari {{ kontribusiModalItems.length }} produk)
-            </template>
+            {{ kontribusiModal.order.namaPemesan }} &bull; {{ getCompactProductSummary(kontribusiModal.order) }} &bull; Target <strong>{{ getOrderTotalQty(kontribusiModal.order) }} pcs</strong>
           </div>
         </div>
         <button
@@ -1216,64 +1074,27 @@
           >
             <div class="kontribusi-summary-metrics">
               <div>
-                <div style="font-size: 11.5px; opacity: 0.85;">Total Qty Kontribusi</div>
-                <div style="font-size: 16px; font-weight: 700;">
+                <div style="font-size: 11.5px; opacity: 0.85;">Total Kontribusi</div>
+                <div style="font-size: 17px; font-weight: 800;">
                   {{ kontribusiDraftTotal }} / {{ getOrderTotalQty(kontribusiModal.order) }} pcs
-                </div>
-              </div>
-              <div class="kontribusi-summary-divider"></div>
-              <div>
-                <div style="font-size: 11.5px; opacity: 0.85;">
-                  <template v-if="!kontribusiModalIsMulti">
-                    Total Sisi Diselesaikan ({{ kontribusiModalSisiCount }} sisi / pcs)
-                  </template>
-                  <template v-else>
-                    Total Sisi Diselesaikan
-                  </template>
-                </div>
-                <div style="font-size: 18px; font-weight: 800;">
-                  {{ kontribusiDraftTotalSisi }} / {{ kontribusiModalTargetSisi }} sisi
                 </div>
               </div>
             </div>
             <div style="text-align: right; font-size: 12.5px; font-weight: 600;">
               <span v-if="kontribusiModalExceeds">
-                Melebihi target kontribusi!
+                Melebihi target!
               </span>
               <span v-else-if="kontribusiDraftTotal === getOrderTotalQty(kontribusiModal.order)">
-                Lengkap! {{ kontribusiDraftTotalSisi }} sisi siap ditandai Selesai
+                Lengkap
               </span>
               <span v-else>
                 Sisa: {{ getOrderTotalQty(kontribusiModal.order) - kontribusiDraftTotal }} pcs
-                ({{ kontribusiModalTargetSisi - kontribusiDraftTotalSisi }} sisi)
               </span>
             </div>
           </div>
 
-          <!-- Ringkasan target per produk jika pesanan memiliki > 1 produk -->
-          <div v-if="kontribusiModalIsMulti" class="kontribusi-multi-summary-chips">
-            <span
-              v-for="(itSum, sIdx) in kontribusiPerItemSummary"
-              :key="itSum.itemId"
-              class="chip"
-              :class="{
-                'is-done-chip': !itSum.exceeds && itSum.draft === itSum.target,
-                'is-over-chip': itSum.exceeds
-              }"
-            >
-              #{{ sIdx + 1 }} {{ itSum.namaProduk }}:
-              <strong>{{ itSum.draft }}/{{ itSum.target }} pcs</strong>
-              <span class="chip-sisi-sub">({{ itSum.sisiCount }} sisi)</span>
-            </span>
-          </div>
-
           <div class="form-hint" style="margin-bottom: 10px;">
-            <template v-if="!kontribusiModalIsMulti">
-              Total sisi dihitung otomatis dari <strong>qty &times; {{ kontribusiModalSisiCount }} sisi</strong>. Anda dapat menyimpan kontribusi bertahap; tombol "Pesanan Selesai" aktif jika total qty sama dengan jumlah pesanan.
-            </template>
-            <template v-else>
-              Isi kontribusi pcs per produk untuk setiap karyawan. Total sisi otomatis dihitung sesuai jumlah sisi masing-masing produk.
-            </template>
+            Isi jumlah pcs yang dikerjakan tiap karyawan (maks. {{ getOrderTotalQty(kontribusiModal.order) }} pcs).
           </div>
 
           <div v-if="!kontribusiModal.rows.length" class="empty-state" style="padding: 24px 12px;">
@@ -1285,36 +1106,16 @@
               v-for="row in kontribusiModal.rows"
               :key="row.uid"
               class="kontribusi-row"
-              :class="{ 'kontribusi-multi-row': kontribusiModalIsMulti }"
             >
-              <div class="kontribusi-staff-info" :style="kontribusiModalIsMulti ? 'width: 100%; justify-content: space-between;' : ''">
+              <div class="kontribusi-staff-info">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                   <strong>{{ row.nama }}</strong>
                   <span class="role-badge" :class="row.role">{{ row.role }}</span>
                   <span v-if="row.uid === currentUserUid" class="badge-count">Saya</span>
                 </div>
-                <div v-if="kontribusiModalIsMulti" class="kontribusi-qty-wrap">
-                  <span class="badge-count">{{ getModalRowQty(row) }} pcs</span>
-                  <span
-                    class="kontribusi-sisi-calc"
-                    :class="{ 'is-active': getModalRowSisi(row) > 0 }"
-                  >
-                    <strong>{{ getModalRowSisi(row) }} sisi</strong>
-                  </span>
-                </div>
               </div>
 
-              <div v-if="!kontribusiModalIsMulti" class="kontribusi-qty-wrap">
-                <span
-                  class="kontribusi-sisi-calc"
-                  :class="{ 'is-active': (parseInt(row.qty, 10) || 0) > 0 }"
-                  :title="(Math.max(0, parseInt(row.qty, 10) || 0)) + ' qty × ' + kontribusiModalSisiCount + ' sisi'"
-                >
-                  <template v-if="(parseInt(row.qty, 10) || 0) > 0">
-                    {{ Math.max(0, parseInt(row.qty, 10) || 0) }} &times; {{ kontribusiModalSisiCount }} = <strong>{{ getRowSisiCount(row.qty) }} sisi</strong>
-                  </template>
-                  <template v-else>0 sisi</template>
-                </span>
+              <div class="kontribusi-qty-wrap">
                 <input
                   v-model.number="row.qty"
                   type="number"
@@ -1325,38 +1126,6 @@
                   :disabled="kontribusiModal.saving"
                 />
                 <span class="form-hint">pcs</span>
-              </div>
-
-              <div v-else class="kontribusi-multi-items">
-                <div
-                  v-for="(it, iIdx) in kontribusiModalItems"
-                  :key="it.itemId || iIdx"
-                  class="kontribusi-item-input-box"
-                >
-                  <div class="kontribusi-item-label">
-                    <span>#{{ iIdx + 1 }} {{ it.namaProduk }}</span>
-                    <span class="form-hint">{{ getResolvedItemSides(it).length }} sisi • maks {{ it.jumlahProduk }}</span>
-                  </div>
-                  <div class="kontribusi-qty-wrap">
-                    <span
-                      class="kontribusi-sisi-calc"
-                      :class="{ 'is-active': (parseInt(row.itemQtys[it.itemId || ('item_' + (iIdx + 1))], 10) || 0) > 0 }"
-                    >
-                      {{ (Math.max(0, parseInt(row.itemQtys[it.itemId || ('item_' + (iIdx + 1))], 10) || 0)) * getResolvedItemSides(it).length }} sisi
-                    </span>
-                    <input
-                      v-model.number="row.itemQtys[it.itemId || ('item_' + (iIdx + 1))]"
-                      type="number"
-                      min="0"
-                      :max="it.jumlahProduk"
-                      step="1"
-                      class="form-control kontribusi-qty-input"
-                      style="width: 78px;"
-                      :disabled="kontribusiModal.saving"
-                    />
-                    <span class="form-hint">pcs</span>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -1409,10 +1178,16 @@
   <file-preview-modal
     :visible="Boolean(filePreviewOrder)"
     :title="'File Design — ' + (filePreviewOrder ? filePreviewOrder.namaPemesan : '')"
-    :subtitle="filePreviewOrder ? (filePreviewOrder.namaProduk + ' • ' + (filePreviewOrder.fileDesigns || []).length + ' file') : ''"
+    :subtitle="filePreviewOrder ? (getCompactProductSummary(filePreviewOrder) + ' • ' + (filePreviewOrder.fileDesigns || []).length + ' file') : ''"
     :files="filePreviewOrder ? filePreviewOrder.fileDesigns : []"
     @close="closeFilePreview"
   ></file-preview-modal>
+
+  <buyer-chat-modal
+    :visible="Boolean(buyerChatOrder)"
+    :order="buyerChatOrder"
+    @close="closeBuyerChatModal"
+  ></buyer-chat-modal>
 </div>
 </template>
 
@@ -1556,6 +1331,7 @@ export default {
       togglingSablonMap: {},
       brokenImages: {},
       filePreviewOrder: null,
+      buyerChatOrder: null,
       lightbox: {
         visible: false,
         url: '',
@@ -1786,11 +1562,15 @@ export default {
      * diikuti pesanan belum dijadwalkan sesuai sortOrder.
      */
     activeOrderedList: function () {
+      var self = this;
       var active = this.visibleServerOrders.filter(function (o) {
         return !o.statusSelesai;
       });
       var sortDir = this.sortOrder === 'oldest' ? 1 : -1;
       return active.slice().sort(function (a, b) {
+        var shipA = self.isShopeeShippedOrClosed(a);
+        var shipB = self.isShopeeShippedOrClosed(b);
+        if (shipA !== shipB) return shipA ? -1 : 1;
         var daysA = ZcpPesananService.getDaysUntilDeadline(a.tanggalDeadline);
         var daysB = ZcpPesananService.getDaysUntilDeadline(b.tanggalDeadline);
         var hasA = daysA !== null;
@@ -1884,58 +1664,14 @@ export default {
         return Boolean(selectedMap[o.id]);
       });
     },
-    kontribusiModalItems: function () {
-      return this.getOrderProdukItems(this.kontribusiModal.order);
-    },
-    kontribusiModalIsMulti: function () {
-      return this.kontribusiModalItems.length > 1;
-    },
     kontribusiDraftTotal: function () {
-      var self = this;
       return (this.kontribusiModal.rows || []).reduce(function (sum, r) {
-        return sum + self.getModalRowQty(r);
+        return sum + Math.max(0, parseInt(r.qty, 10) || 0);
       }, 0);
-    },
-    kontribusiPerItemSummary: function () {
-      var self = this;
-      return this.kontribusiModalItems.map(function (it, idx) {
-        var key = it.itemId || 'item_' + (idx + 1);
-        var sum = (self.kontribusiModal.rows || []).reduce(function (acc, r) {
-          return acc + Math.max(0, parseInt(r.itemQtys && r.itemQtys[key], 10) || 0);
-        }, 0);
-        var target = Number(it.jumlahProduk) || 0;
-        return {
-          itemId: key,
-          namaProduk: it.namaProduk,
-          namaTemplateSisi: it.namaTemplateSisi,
-          sisiCount: self.getResolvedItemSides(it).length,
-          draft: sum,
-          target: target,
-          exceeds: sum > target
-        };
-      });
     },
     kontribusiModalExceeds: function () {
       var target = this.getOrderTotalQty(this.kontribusiModal.order);
-      if (this.kontribusiDraftTotal > target) return true;
-      if (this.kontribusiModalIsMulti) {
-        return this.kontribusiPerItemSummary.some(function (it) {
-          return it.exceeds;
-        });
-      }
-      return false;
-    },
-    kontribusiModalSisiCount: function () {
-      return this.getOrderSisiCount(this.kontribusiModal.order);
-    },
-    kontribusiModalTargetSisi: function () {
-      return this.getOrderTotalSisi(this.kontribusiModal.order);
-    },
-    kontribusiDraftTotalSisi: function () {
-      var self = this;
-      return (this.kontribusiModal.rows || []).reduce(function (sum, r) {
-        return sum + self.getModalRowSisi(r);
-      }, 0);
+      return this.kontribusiDraftTotal > target;
     }
   },
   methods: {
@@ -2205,12 +1941,28 @@ export default {
       var closedLabels = ['dikirim', 'menunggu konfirmasi', 'selesai', 'dibatalkan', 'pengajuan batal', 'pengembalian'];
       return Boolean(label && closedLabels.indexOf(label) !== -1);
     },
+    isShopeeOrder: function (order) {
+      if (!order) return false;
+      return Boolean(
+        order.shopeeOrderSn ||
+          order.shopeeBuyerUsername ||
+          order.shopeeBuyerUserId ||
+          String(order.sourceType || '').toLowerCase() === 'shopee' ||
+          String(order.namaAsalPesanan || '').toLowerCase().indexOf('shopee') !== -1
+      );
+    },
+    openBuyerChatModal: function (order) {
+      this.buyerChatOrder = order || null;
+    },
+    closeBuyerChatModal: function () {
+      this.buyerChatOrder = null;
+    },
     canMarkOrderSelesai: function (order) {
-      return this.isKontribusiComplete(order) && !this.isShopeeShippedOrClosed(order);
+      return this.isShopeeShippedOrClosed(order) || this.isKontribusiComplete(order);
     },
     getSelesaiButtonTooltip: function (order) {
       if (this.isShopeeShippedOrClosed(order)) {
-        return 'Status Shopee sudah dikirim/selesai — tombol Pesanan Selesai dikunci';
+        return 'Pesanan sudah dikirim/selesai — bisa langsung ditandai Selesai tanpa mengatur kontribusi';
       }
       if (!this.isKontribusiComplete(order)) {
         return (
@@ -2610,6 +2362,15 @@ export default {
       });
       return list;
     },
+    getCompactProductSummary: function (order) {
+      if (ZcpPesananService && ZcpPesananService.getOrderCompactProductSummary) {
+        return ZcpPesananService.getOrderCompactProductSummary(order);
+      }
+      return (order && order.namaProduk) || '-';
+    },
+    getOrderPrintCount: function (order) {
+      return Math.max(0, Number(order && order.sablonPrintCount) || 0);
+    },
     getOrderTotalQty: function (order) {
       if (ZcpPesananService && ZcpPesananService.getOrderTotalQty) {
         return ZcpPesananService.getOrderTotalQty(order);
@@ -2694,37 +2455,20 @@ export default {
       if (items.length === 1) {
         return this.getResolvedItemSides(items[0]).length;
       }
-      return Array.isArray(order && order.namaSisi) ? order.namaSisi.length : 0;
-    },
-    getModalRowQty: function (row) {
-      if (!row) return 0;
-      if (this.kontribusiModalIsMulti) {
-        return this.kontribusiModalItems.reduce(function (sum, it, idx) {
-          var k = it.itemId || 'item_' + (idx + 1);
-          return sum + Math.max(0, parseInt(row.itemQtys && row.itemQtys[k], 10) || 0);
-        }, 0);
-      }
-      return Math.max(0, parseInt(row.qty, 10) || 0);
-    },
-    getModalRowSisi: function (row) {
-      if (!row) return 0;
-      var self = this;
-      if (this.kontribusiModalIsMulti) {
-        return this.kontribusiModalItems.reduce(function (sum, it, idx) {
-          var k = it.itemId || 'item_' + (idx + 1);
-          var q = Math.max(0, parseInt(row.itemQtys && row.itemQtys[k], 10) || 0);
-          var sc = self.getResolvedItemSides(it).length;
-          return sum + q * sc;
-        }, 0);
-      }
-      return Math.max(0, parseInt(row.qty, 10) || 0) * this.kontribusiModalSisiCount;
-    },
-    getRowSisiCount: function (qty) {
-      return Math.max(0, parseInt(qty, 10) || 0) * this.kontribusiModalSisiCount;
+      return Array.isArray(order && order.namaSisi) && order.namaSisi.length > 0
+        ? order.namaSisi.length
+        : 1;
     },
     deadlineBadgeMeta: function (order) {
       if (order.statusSelesai) {
         return { cls: 'done', icon: 'check_circle', text: 'Pesanan Selesai' };
+      }
+      if (this.isShopeeShippedOrClosed(order)) {
+        return {
+          cls: 'done',
+          icon: 'local_shipping',
+          text: 'Sudah Dikirim / Selesai • Deadline Tidak Dianggap'
+        };
       }
       var st = ZcpPesananService.getDeadlineStatus(order);
       var days = ZcpPesananService.getDaysUntilDeadline(order.tanggalDeadline);
@@ -2772,21 +2516,10 @@ export default {
     },
     openKontribusiModal: function (order) {
       if (!order || order.statusSelesai) return;
-      var items = this.getOrderProdukItems(order);
       var existingByUid = {};
       (Array.isArray(order.kontribusi) ? order.kontribusi : []).forEach(function (k) {
         existingByUid[k.uid] = k;
       });
-
-      function buildItemQtys(entry) {
-        var map = {};
-        var rawMap = entry && entry.itemQtys && typeof entry.itemQtys === 'object' ? entry.itemQtys : null;
-        items.forEach(function (it, idx) {
-          var key = it.itemId || 'item_' + (idx + 1);
-          map[key] = rawMap ? Math.max(0, parseInt(rawMap[key], 10) || 0) : 0;
-        });
-        return map;
-      }
 
       var rows = [];
       var seenUid = {};
@@ -2799,8 +2532,7 @@ export default {
           uid: uid,
           nama: u.nama || u.email || 'Karyawan',
           role: u.role || 'karyawan',
-          qty: existing ? Number(existing.qty) || 0 : 0,
-          itemQtys: buildItemQtys(existing)
+          qty: existing ? Number(existing.qty) || 0 : 0
         });
       });
 
@@ -2812,8 +2544,7 @@ export default {
             uid: uid,
             nama: item.nama || 'Karyawan',
             role: item.role || 'karyawan',
-            qty: Number(item.qty) || 0,
-            itemQtys: buildItemQtys(item)
+            qty: Number(item.qty) || 0
           });
         }
       });
@@ -2850,27 +2581,6 @@ export default {
       var target = this.getOrderTotalQty(order);
       var total = this.kontribusiDraftTotal;
 
-      if (this.kontribusiModalIsMulti) {
-        var badItem = this.kontribusiPerItemSummary.find(function (it) {
-          return it.exceeds;
-        });
-        if (badItem) {
-          var itemErrMsg =
-            'Kontribusi produk "' +
-            badItem.namaProduk +
-            '" (' +
-            badItem.draft +
-            ' pcs) melebihi target (' +
-            badItem.target +
-            ' pcs).';
-          this.kontribusiModal.error = itemErrMsg;
-          if (ZcpAlert) {
-            ZcpAlert.error(itemErrMsg, 'Jumlah Kontribusi Melebihi Target');
-          }
-          return;
-        }
-      }
-
       if (total > target) {
         var errMsg =
           'Total kontribusi karyawan (' +
@@ -2885,25 +2595,23 @@ export default {
         return;
       }
 
-      var self = this;
       var payloadEntries = (this.kontribusiModal.rows || []).map(function (r) {
-        var entry = {
+        return {
           uid: r.uid,
           nama: r.nama,
           role: r.role,
-          qty: self.getModalRowQty(r)
+          qty: Math.max(0, parseInt(r.qty, 10) || 0)
         };
-        if (self.kontribusiModalIsMulti) {
-          entry.itemQtys = Object.assign({}, r.itemQtys || {});
-        }
-        return entry;
       });
 
       this.kontribusiModal.saving = true;
       try {
-        var res = await ZcpPesananService.updateKontribusi(order.id, payloadEntries, order);
-        var totalSisiSaved = this.kontribusiDraftTotalSisi;
-        var targetSisi = this.kontribusiModalTargetSisi;
+        var res = await ZcpPesananService.updateKontribusi(
+          order.id,
+          payloadEntries,
+          order,
+          this.produkList
+        );
         this.kontribusiModal.visible = false;
         this.$emit('notify', {
           type: 'success',
@@ -2914,9 +2622,7 @@ export default {
             res.kontribusiTotal +
             '/' +
             target +
-            ' pcs' +
-            (targetSisi > 0 ? ' • ' + totalSisiSaved + '/' + targetSisi + ' sisi' : '') +
-            ').'
+            ' pcs).'
         });
         this.refreshAfterMutation();
       } catch (err) {
@@ -2961,20 +2667,8 @@ export default {
         return;
       }
 
-      if (this.isShopeeShippedOrClosed(order)) {
-        var lockMsg = 'Status Shopee sudah dikirim/selesai — tombol Pesanan Selesai dikunci';
-        if (ZcpAlert) {
-          ZcpAlert.warning(lockMsg, 'Pesanan Selesai Dikunci');
-        } else {
-          this.$emit('notify', {
-            type: 'error',
-            message: lockMsg
-          });
-        }
-        return;
-      }
-
-      if (!this.isKontribusiComplete(order)) {
+      var shippedOrClosed = this.isShopeeShippedOrClosed(order);
+      if (!shippedOrClosed && !this.isKontribusiComplete(order)) {
         var cur = this.getKontribusiTotal(order);
         if (ZcpAlert) {
           ZcpAlert.warning(
@@ -2997,26 +2691,9 @@ export default {
         return;
       }
 
-      // Bangun ringkasan kontribusi & cek sisi sablon belum 100%
-      var incompleteSides = [];
-      var orderItems = this.getOrderProdukItems(order);
-      for (var idx = 0; idx < orderItems.length; idx++) {
-        var oItem = orderItems[idx];
-        var oSides = this.getResolvedItemSides(oItem);
-        for (var j = 0; j < oSides.length; j++) {
-          var sideName = oSides[j];
-          var done = this.getItemSideDoneCount(order, oItem, idx, sideName);
-          if (done < oItem.jumlahProduk) {
-            var labelSide = orderItems.length > 1 ? oItem.namaProduk + ' - ' + sideName : sideName;
-            incompleteSides.push(labelSide + ' (' + done + '/' + oItem.jumlahProduk + ')');
-          }
-        }
-      }
-
       var kontribText = (order.kontribusi || [])
         .map(function (k) {
-          var kSisi = self.getKontribusiEntrySisi(order, k);
-          return k.nama + ': ' + k.qty + ' pcs' + (kSisi > 0 ? ' (' + kSisi + ' sisi)' : '');
+          return k.nama + ': ' + k.qty + ' pcs';
         })
         .join(', ');
 
@@ -3024,16 +2701,14 @@ export default {
         'Tandai pesanan "' +
         order.namaPemesan +
         '" (' +
-        order.namaProduk +
+        this.getCompactProductSummary(order) +
         ' - ' +
         totalQty +
-        ' pcs) sebagai Selesai?\n\nKontribusi tercatat: ' +
-        kontribText +
-        '.' +
-        (incompleteSides.length > 0
-          ? '\n\nCatatan: Progres sablon belum 100% pada sisi: ' + incompleteSides.join(', ') + '.'
-          : '') +
-        '\n\nPerhatian: Setelah ditandai Selesai, hanya Superadmin yang dapat membatalkannya.';
+        ' pcs) sebagai Selesai?' +
+        (kontribText
+          ? '\n\nKontribusi tercatat: ' + kontribText + '.'
+          : '\n\nKontribusi belum diatur (pesanan Shopee sudah dikirim/selesai).') +
+        '\n\nCatatan: Setelah ditandai Selesai, hanya Superadmin yang dapat membatalkannya.';
 
       this.$emit('request-confirm', {
         title: 'Konfirmasi Pesanan Selesai',

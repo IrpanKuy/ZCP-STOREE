@@ -612,24 +612,24 @@ function findMatchingTemplateOnProduk(orderItem, prod) {
  * Memprioritaskan group variantGroups PERTAMA dengan denganSisi === true.
  */
 export function resolveOrderItemSidesFromMaster(orderItem, produkList) {
-  if (!orderItem || typeof orderItem !== 'object') return [];
+  if (!orderItem || typeof orderItem !== 'object') return ['Sisi 1'];
   var fallbackSides = uniqueStrings(orderItem.namaSisi);
 
   if (!Array.isArray(produkList) || !produkList.length) {
-    return fallbackSides;
+    return fallbackSides.length ? fallbackSides : ['Sisi 1'];
   }
 
   var prod = findLinkedMasterProdukForOrderItem(orderItem, produkList);
   if (!prod) {
-    return fallbackSides;
+    return fallbackSides.length ? fallbackSides : ['Sisi 1'];
   }
 
   var groups = normalizeVariantGroups(prod.variantGroups);
   if (groups.length > 0) {
     var activeInfo = getActiveSisiVariantGroup(groups);
     if (!activeInfo) {
-      // Produk memiliki variantGroups tetapi TIDAK ADA group dengan denganSisi === true => Tanpa Sisi
-      return [];
+      // Produk memiliki variantGroups tetapi TIDAK ADA group dengan denganSisi === true => Default 1 sisi ("Sisi 1")
+      return ['Sisi 1'];
     }
 
     var activeGroup = activeInfo.group;
@@ -669,21 +669,21 @@ export function resolveOrderItemSidesFromMaster(orderItem, produkList) {
     if (matchedTpl && Array.isArray(matchedTpl.sisiList) && matchedTpl.sisiList.length) {
       return uniqueStrings(matchedTpl.sisiList);
     }
-    return fallbackSides;
+    return fallbackSides.length ? fallbackSides : ['Sisi 1'];
   }
 
-  // Produk legacy tanpa variantGroups
+  // Produk legacy tanpa variantGroups: jika denganSisi === false tetap default 1 sisi ("Sisi 1")
   if (prod.denganSisi === false) {
-    return [];
+    return ['Sisi 1'];
   }
   if (fallbackSides.length > 0) {
     return fallbackSides;
   }
   var legacyTpl = findMatchingTemplateOnProduk(orderItem, prod);
-  if (legacyTpl && legacyTpl.denganSisi !== false && Array.isArray(legacyTpl.sisiList)) {
+  if (legacyTpl && legacyTpl.denganSisi !== false && Array.isArray(legacyTpl.sisiList) && legacyTpl.sisiList.length) {
     return uniqueStrings(legacyTpl.sisiList);
   }
-  return fallbackSides;
+  return fallbackSides.length ? fallbackSides : ['Sisi 1'];
 }
 
 var SHOPEE_SHIPPED_OR_CLOSED_CODES = {

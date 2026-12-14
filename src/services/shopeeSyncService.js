@@ -56,7 +56,7 @@ function computeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days) {
     return ZcpPesananService.computeDeadlineAfterDaysYmd(docOrOrder, fallbackSec, days);
   }
   var obj = docOrOrder && typeof docOrOrder === 'object' ? docOrOrder : {};
-  var addDays = Number(days) > 0 ? Number(days) : 9;
+  var addDays = Number(days) > 0 ? Number(days) : 7;
   var baseSec =
     Number(obj.create_time || obj.shopeeCreateTime || 0) ||
     Math.floor(Number(fallbackSec) || Date.now() / 1000);
@@ -585,11 +585,14 @@ async function runClientFallbackSync(options) {
   // Quota optimization: skip loading master_* collections completely if 0 new orders AND 0 tracked status updates
   if (newOrders.length === 0 && trackedStatusUpdates.length === 0) {
     try {
-      if (typeof ZcpPesananService.backfillMissingDeadlines9Days === 'function') {
-        stats.deadlineUpdatedCount += await ZcpPesananService.backfillMissingDeadlines9Days(300);
+      if (typeof ZcpPesananService.syncActiveOrderDeadlinesFromCategories === 'function') {
+        stats.deadlineUpdatedCount += await ZcpPesananService.syncActiveOrderDeadlinesFromCategories(
+          null,
+          300
+        );
       }
     } catch (bdErr) {
-      // Abaikan jika gagal backfill deadline
+      // Abaikan jika gagal update deadline kategori
     }
     var isManualSync =
       String(opts.source || '').indexOf('manual') !== -1 || Boolean(opts.fullSync);
@@ -597,7 +600,7 @@ async function runClientFallbackSync(options) {
     if (orders.length > 0 || stats.deadlineUpdatedCount > 0 || isManualSync || nowSec - lastSyncSec >= 600) {
       var skippedSummary =
         'Selesai: 0 baru, 0 diperbarui' +
-        (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline +9 hari diisi' : '') +
+        (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline diperbarui' : '') +
         ', ' +
         stats.skippedCount +
         ' dilewati';
@@ -614,6 +617,7 @@ async function runClientFallbackSync(options) {
 
   var masterCache = {
     produkList: [],
+    kategoriList: [],
     expedisiList: [],
     asalList: [],
     statusShopeeList: []
@@ -622,17 +626,24 @@ async function runClientFallbackSync(options) {
   if (newOrders.length > 0) {
     var loadedMasters = await Promise.all([
       ZcpMasterService.fetchProduk(),
+      ZcpMasterService.fetchKategoriProduk(),
       ZcpMasterService.fetchExpedisi(),
       ZcpMasterService.fetchAsalPesanan(),
       ZcpMasterService.fetchStatusShopee()
     ]);
     masterCache.produkList = loadedMasters[0];
-    masterCache.expedisiList = loadedMasters[1];
-    masterCache.asalList = loadedMasters[2];
-    masterCache.statusShopeeList = loadedMasters[3];
+    masterCache.kategoriList = loadedMasters[1];
+    masterCache.expedisiList = loadedMasters[2];
+    masterCache.asalList = loadedMasters[3];
+    masterCache.statusShopeeList = loadedMasters[4];
   } else {
-    // Hanya butuh master_status_shopee untuk memperbarui status Shopee pesanan terlacak
-    masterCache.statusShopeeList = await ZcpMasterService.fetchStatusShopee();
+    // Butuh master_status_shopee dan kategori untuk pembaruan status & aturan deadline kategori
+    var minimalMasters = await Promise.all([
+      ZcpMasterService.fetchStatusShopee(),
+      ZcpMasterService.fetchKategoriProduk()
+    ]);
+    masterCache.statusShopeeList = minimalMasters[0];
+    masterCache.kategoriList = minimalMasters[1];
   }
 
   // Req #1 & #2: Perbarui HANYA field status Shopee & finansial pada pesanan terlacak (JANGAN sentuh statusSelesai / kontribusi)
@@ -651,10 +662,19 @@ async function runClientFallbackSync(options) {
       shopeeUpdateTime: Number(latOrd.update_time) || exOrd.shopeeUpdateTime || nowSec,
       shopeeSyncedAt: ZcpFirebase.serverTimestamp()
     };
-    if (!String(exOrd.tanggalDeadline || '').trim()) {
-      patch.tanggalDeadline = computeDeadlineAfterDaysYmd(latOrd || exOrd, nowSec, 9);
-      deadlinePatchedIds[exOrd.id] = true;
-      stats.deadlineUpdatedCount += 1;
+    if (Number(latOrd.buyer_user_id) > 0 && !exOrd.shopeeBuyerUserId) {
+      patch.shopeeBuyerUserId = Number(latOrd.buyer_user_id);
+    }
+    if (!exOrd.deadlineManualOverride) {
+      var updDays = ZcpPesananService.resolveOrderDeadlineDays
+        ? ZcpPesananService.resolveOrderDeadlineDays(exOrd, masterCache.kategoriList, 7)
+        : 7;
+      var expectedUpdDeadline = computeDeadlineAfterDaysYmd(latOrd || exOrd, nowSec, updDays);
+      if (expectedUpdDeadline && String(exOrd.tanggalDeadline || '').trim() !== expectedUpdDeadline) {
+        patch.tanggalDeadline = expectedUpdDeadline;
+        deadlinePatchedIds[exOrd.id] = true;
+        stats.deadlineUpdatedCount += 1;
+      }
     }
 
     var updEscrow = escrowMap[latSn] || null;
@@ -802,7 +822,10 @@ async function runClientFallbackSync(options) {
         'Pembeli Shopee',
       150
     );
-    var deadlineYmd = computeDeadlineAfterDaysYmd(order, nowSec, 9);
+    var orderDeadlineDays = ZcpPesananService.resolveOrderDeadlineDays
+      ? ZcpPesananService.resolveOrderDeadlineDays(cleanItems, masterCache.kategoriList, 7)
+      : 7;
+    var deadlineYmd = computeDeadlineAfterDaysYmd(order, nowSec, orderDeadlineDays);
     var sumItemsAmount = cleanItems.reduce(function (sum, it) {
       return sum + (Number(it.totalHargaItem) || 0);
     }, 0);
@@ -837,6 +860,7 @@ async function runClientFallbackSync(options) {
       shopeeUpdateTime: Number(order.update_time) || nowSec,
       shopeeShipByDate: Number(order.ship_by_date) || 0,
       shopeeBuyerUsername: String(order.buyer_username || ''),
+      shopeeBuyerUserId: Number(order.buyer_user_id) || 0,
       shopeePackageNumber: shopeePackageNumber,
       shopeePaymentMethod: shopeePaymentMethod,
       shopeeFinancial: calc.shopeeFinancial,
@@ -846,14 +870,15 @@ async function runClientFallbackSync(options) {
   }
 
   try {
-    if (typeof ZcpPesananService.backfillMissingDeadlines9Days === 'function') {
-      stats.deadlineUpdatedCount += await ZcpPesananService.backfillMissingDeadlines9Days(
+    if (typeof ZcpPesananService.syncActiveOrderDeadlinesFromCategories === 'function') {
+      stats.deadlineUpdatedCount += await ZcpPesananService.syncActiveOrderDeadlinesFromCategories(
+        masterCache.kategoriList,
         300,
         deadlinePatchedIds
       );
     }
   } catch (bdErr2) {
-    // Abaikan jika gagal backfill deadline
+    // Abaikan jika gagal update deadline kategori
   }
 
   var summaryText =
@@ -862,7 +887,7 @@ async function runClientFallbackSync(options) {
     ' baru, ' +
     stats.updatedCount +
     ' diperbarui' +
-    (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline +9 hari diisi' : '') +
+    (stats.deadlineUpdatedCount ? ', ' + stats.deadlineUpdatedCount + ' deadline diperbarui' : '') +
     ', ' +
     stats.skippedCount +
     ' dilewati' +
@@ -924,6 +949,17 @@ export const ZcpShopeeSyncService = {
               orderStatuses: targetStatuses,
               autoSetDeadlineFromShipByDate: opts.autoSetDeadlineFromShipByDate
             });
+            try {
+              if (res && !res.skipped && typeof ZcpPesananService.syncActiveOrderDeadlinesFromCategories === 'function') {
+                var extraDeadlineCount = await ZcpPesananService.syncActiveOrderDeadlinesFromCategories(
+                  null,
+                  300
+                );
+                if (extraDeadlineCount > 0) {
+                  res.deadlineUpdatedCount = (Number(res.deadlineUpdatedCount) || 0) + extraDeadlineCount;
+                }
+              }
+            } catch (syncCatErr) {}
           } catch (serverErr) {
             if (serverErr && serverErr.code === 'FIREBASE_SERVICE_ACCOUNT_MISSING') {
               res = await runClientFallbackSync(opts);

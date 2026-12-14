@@ -36,12 +36,18 @@ service cloud.firestore {
       return val is string && val.size() > 0 && val.size() <= 200;
     }
 
+    function isShippedOrClosedOrder(data) {
+      return (data.get('shopeeOrderStatus', '') in ['SHIPPED', 'TO_CONFIRM_RECEIVE', 'COMPLETED', 'CANCELLED', 'IN_CANCEL', 'TO_RETURN'])
+        || (data.get('namaStatusShopee', '') in ['Dikirim', 'Selesai', 'Menunggu Konfirmasi', 'Dibatalkan', 'Pengajuan Batal', 'Pengembalian']);
+    }
+
     // Admin tidak boleh membatalkan pesanan yang sudah berstatus selesai (hanya Superadmin)
-    // dan menandai selesai wajib memiliki kontribusiTotal == jumlahProduk.
+    // dan menandai selesai wajib memiliki kontribusiTotal == jumlahProduk (kecuali status Shopee sudah dikirim/selesai).
     function adminPesananUpdateAllowed() {
       return resource.data.statusSelesai != true
         ? (
             request.resource.data.statusSelesai != true
+            || isShippedOrClosedOrder(resource.data)
             || request.resource.data.get('kontribusiTotal', 0) == request.resource.data.jumlahProduk
           )
         : (
@@ -49,6 +55,7 @@ service cloud.firestore {
             && (
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sisiProgress', 'updatedAt'])
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tanggalMulai', 'tanggalDeadline', 'updatedAt'])
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tanggalMulai', 'tanggalDeadline', 'deadlineManualOverride', 'updatedAt'])
               || (
                 resource.data.completedByUid == request.auth.uid
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -95,6 +102,7 @@ service cloud.firestore {
                 (!('kontribusiTotal' in request.resource.data) || request.resource.data.kontribusiTotal <= resource.data.jumlahProduk)
                 && (
                   request.resource.data.statusSelesai != true
+                  || isShippedOrClosedOrder(resource.data)
                   || request.resource.data.get('kontribusiTotal', 0) == resource.data.jumlahProduk
                 )
               )

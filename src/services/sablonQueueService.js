@@ -26,6 +26,13 @@ function makeOrderBlock() {
   };
 }
 
+function extractNameFromFileName(fileName) {
+  var raw = String(fileName || '').trim();
+  if (!raw) return '';
+  var stripped = raw.replace(/\.[^/.]+$/, '').trim();
+  return stripped || raw;
+}
+
 function makeInitialAiState() {
   return {
     status: 'idle', // idle | queued | running | retrying | done | error
@@ -44,6 +51,7 @@ function makeSablonDraft() {
   return {
     localId: ++draftSeq,
     namaSablon: '',
+    autoNamed: false,
     jumlahPerulangan: 1,
     hanyaCatatSablon: false,
     catatan: '',
@@ -166,58 +174,18 @@ function resetToCreate() {
 function loadForEdit(sablon, pesananMap) {
   if (aiQueue.running || !sablon) return false;
   revokeAllDrafts();
-  var pMap = pesananMap || {};
 
   var blocks = (Array.isArray(sablon.pesananItems) ? sablon.pesananItems : []).map(function (item) {
-    var order = pMap[item.pesananId] || {
-      id: item.pesananId,
-      namaPemesan: item.namaPemesan,
-      namaProduk: item.namaProduk,
-      jumlahProduk: item.jumlahProduk || 0,
-      namaSisi: Object.keys(item.sisiQuantities || {})
-    };
-    var slots = ZcpSablonService
-      ? ZcpSablonService.buildOrderSablonSlots(order)
-      : [];
-    var slotKeyMap = {};
-    slots.forEach(function (sl) {
-      slotKeyMap[sl.key] = true;
-    });
-
-    var sisiMap = {};
-    slots.forEach(function (sl) {
-      sisiMap[sl.key] = Number(item.sisiQuantities && item.sisiQuantities[sl.key]) || 0;
-    });
-
-    var legacyExtraSlots = [];
-    var oldSq = item.sisiQuantities || {};
-    var oldSlotMap = item.sisiSlotMap || {};
-    Object.keys(oldSq).forEach(function (oldKey) {
-      if (!slotKeyMap[oldKey] && (Number(oldSq[oldKey]) || 0) > 0) {
-        var members =
-          Array.isArray(oldSlotMap[oldKey]) && oldSlotMap[oldKey].length
-            ? oldSlotMap[oldKey]
-            : [oldKey];
-        legacyExtraSlots.push({
-          key: oldKey,
-          label: oldKey,
-          sides: members
-        });
-        sisiMap[oldKey] = Number(oldSq[oldKey]) || 0;
-      }
-    });
-
     var block = makeOrderBlock();
-    block.selectedPesananId = item.pesananId || '';
-    block.sisiInputs = sisiMap;
-    block.legacyExtraSlots = legacyExtraSlots;
+    block.selectedPesananId = (item && item.pesananId) || '';
     return block;
   });
 
   var draft = makeSablonDraft();
   draft.namaSablon = sablon.namaSablon || '';
+  draft.autoNamed = false;
   draft.jumlahPerulangan = Number(sablon.jumlahPerulangan) || 1;
-  draft.hanyaCatatSablon = Boolean(sablon.hanyaCatatSablon) || blocks.length === 0;
+  draft.hanyaCatatSablon = blocks.length === 0;
   draft.catatan = sablon.catatan || '';
   draft.existingFiles = Array.isArray(sablon.fileSablon)
     ? sablon.fileSablon.map(function (f) {
@@ -1173,6 +1141,7 @@ export const ZcpSablonQueueService = {
   saveJobs: saveJobs,
   makeOrderBlock: makeOrderBlock,
   makeSablonDraft: makeSablonDraft,
+  extractNameFromFileName: extractNameFromFileName,
   nextStagedLocalId: nextStagedLocalId,
   draftHasSablonFiles: draftHasSablonFiles,
   hasUnsavedCreateDrafts: hasUnsavedCreateDrafts,

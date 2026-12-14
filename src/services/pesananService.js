@@ -101,6 +101,7 @@ function formatDateString(ymd) {
 
 function getDeadlineStatus(order) {
   if (order && order.statusSelesai) return 'done';
+  if (isShopeeOrderShippedOrClosed(order)) return 'shipped_done';
   var diffDays = getDaysUntilDeadline(order && order.tanggalDeadline);
   if (diffDays === null) return 'unscheduled';
   if (diffDays < 0) return 'overdue';
@@ -437,15 +438,17 @@ function getOrderTotalSisi(order, produkList) {
   var useMaster = Array.isArray(produkList) && produkList.length > 0;
   if (items.length > 0) {
     return items.reduce(function (sum, it) {
-      var sides = useMaster
-        ? resolveOrderItemSidesFromMaster(it, produkList)
-        : Array.isArray(it.namaSisi)
-          ? it.namaSisi
-          : [];
-      return sum + (Number(it.jumlahProduk) || 0) * sides.length;
+      var sideCount = useMaster
+        ? resolveOrderItemSidesFromMaster(it, produkList).length
+        : Array.isArray(it.namaSisi) && it.namaSisi.length > 0
+          ? it.namaSisi.length
+          : 1;
+      return sum + (Number(it.jumlahProduk) || 0) * sideCount;
     }, 0);
   }
-  var sidesCount = Array.isArray(order && order.namaSisi) ? order.namaSisi.length : 0;
+  var sidesCount = Array.isArray(order && order.namaSisi) && order.namaSisi.length > 0
+    ? order.namaSisi.length
+    : 1;
   return (Number(order && order.jumlahProduk) || 0) * sidesCount;
 }
 
@@ -456,15 +459,15 @@ function getKontribusiEntrySisi(order, entry, produkList) {
   function getItemSideCount(it) {
     if (!it) return 0;
     if (useMaster) return resolveOrderItemSidesFromMaster(it, produkList).length;
-    return Array.isArray(it.namaSisi) ? it.namaSisi.length : 0;
+    return Array.isArray(it.namaSisi) && it.namaSisi.length > 0 ? it.namaSisi.length : 1;
   }
   if (items.length <= 1) {
     var singleSides =
       items.length === 1
         ? getItemSideCount(items[0])
-        : Array.isArray(order && order.namaSisi)
+        : Array.isArray(order && order.namaSisi) && order.namaSisi.length > 0
           ? order.namaSisi.length
-          : 0;
+          : 1;
     return Math.max(0, parseInt(entry.qty, 10) || 0) * singleSides;
   }
 
@@ -498,6 +501,101 @@ function getOrderProductsSummary(order, withQty) {
       return withQty ? it.namaProduk + ' (' + it.jumlahProduk + ' pcs)' : it.namaProduk;
     })
     .join(', ');
+}
+
+function extractUniqueProductNamesFromOrder(order) {
+  var rawNames = [];
+  if (order && Array.isArray(order.produkItems) && order.produkItems.length > 0) {
+    order.produkItems.forEach(function (it) {
+      var n = String((it && it.namaProduk) || '').trim();
+      if (!n) return;
+      if (n.indexOf(' + ') !== -1) {
+        n.split(/\s*\+\s*/).forEach(function (part) {
+          var clean = String(part || '').trim();
+          if (clean) rawNames.push(clean);
+        });
+      } else {
+        rawNames.push(n);
+      }
+    });
+  } else if (order && order.namaProduk) {
+    String(order.namaProduk)
+      .split(/\s*\+\s*/)
+      .forEach(function (part) {
+        var clean = String(part || '').trim();
+        if (clean) rawNames.push(clean);
+      });
+  }
+
+  var seen = {};
+  var unique = [];
+  rawNames.forEach(function (name) {
+    var key = name.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      unique.push(name);
+    }
+  });
+  return unique;
+}
+
+function getOrderCompactProductSummary(order, maxUniqueNames) {
+  var cap = Number(maxUniqueNames) > 0 ? Number(maxUniqueNames) : 2;
+  var unique = extractUniqueProductNamesFromOrder(order);
+  if (!unique.length) return (order && order.namaProduk) || '-';
+  if (unique.length === 1) return unique[0];
+  var head = unique.slice(0, cap);
+  var rest = unique.length - cap;
+  return rest > 0 ? head.join(', ') + ' +' + rest + ' produk lainnya' : head.join(', ');
+}
+
+function resolveOrderDeadlineDays(orderOrItems, kategoriList, defaultDays) {
+  var fallback = Number(defaultDays) > 0 ? Number(defaultDays) : 7;
+  var kats = Array.isArray(kategoriList) ? kategoriList : [];
+  if (!kats.length || !orderOrItems) return fallback;
+
+  var byId = {};
+  var byName = {};
+  for (var i = 0; i < kats.length; i++) {
+    var k = kats[i];
+    if (!k) continue;
+    var daysVal = parseInt(k.deadlineHari, 10);
+    if (!isFinite(daysVal) || daysVal <= 0) continue;
+    if (k.id) byId[String(k.id).trim()] = daysVal;
+    if (k.namaKategori) byName[String(k.namaKategori).trim().toLowerCase()] = daysVal;
+  }
+
+  var items = Array.isArray(orderOrItems)
+    ? orderOrItems
+    : getOrderProdukItems(orderOrItems);
+  var matchedDays = [];
+
+  items.forEach(function (it) {
+    if (!it) return;
+    var kid = it.kategoriId ? String(it.kategoriId).trim() : '';
+    var kname = it.namaKategori ? String(it.namaKategori).trim().toLowerCase() : '';
+    if (kid && byId[kid]) {
+      matchedDays.push(byId[kid]);
+    } else if (kname && byName[kname]) {
+      matchedDays.push(byName[kname]);
+    }
+  });
+
+  if (!matchedDays.length && !Array.isArray(orderOrItems) && typeof orderOrItems === 'object') {
+    var topKid = orderOrItems.kategoriId ? String(orderOrItems.kategoriId).trim() : '';
+    var topKat = orderOrItems.namaKategori ? String(orderOrItems.namaKategori).trim() : '';
+    if (topKid && byId[topKid]) {
+      matchedDays.push(byId[topKid]);
+    } else if (topKat) {
+      topKat.split(',').forEach(function (part) {
+        var clean = String(part || '').trim().toLowerCase();
+        if (clean && byName[clean]) matchedDays.push(byName[clean]);
+      });
+    }
+  }
+
+  if (!matchedDays.length) return fallback;
+  return Math.min.apply(null, matchedDays);
 }
 
 function normalizeGroupingsForOrder(rawGroupings, validSides) {
@@ -542,7 +640,7 @@ function normalizeItemQtysMap(rawMap) {
   return hasKeys ? out : null;
 }
 
-function normalizeKontribusiList(rawList, orderMeta) {
+function normalizeKontribusiList(rawList, orderMeta, produkList) {
   if (!Array.isArray(rawList)) return [];
   var seen = {};
   var out = [];
@@ -569,7 +667,9 @@ function normalizeKontribusiList(rawList, orderMeta) {
       entry.itemQtys = itemQtys;
     }
     if (orderMeta) {
-      entry.sisi = getKontribusiEntrySisi(orderMeta, entry);
+      var entryForCalc = Object.assign({}, entry);
+      if (typeof entryForCalc.sisi !== 'number') delete entryForCalc.sisi;
+      entry.sisi = getKontribusiEntrySisi(orderMeta, entryForCalc, produkList);
     } else if (typeof item.sisi === 'number' && isFinite(item.sisi) && item.sisi >= 0) {
       entry.sisi = Math.round(item.sisi);
     }
@@ -703,11 +803,19 @@ function validateOrderPayload(payload) {
     }
   });
 
-  var uniqueProdukNames = cleanItems.map(function (it) {
-    return it.namaProduk;
+  var uniqueProdukNames = [];
+  var seenProd = {};
+  cleanItems.forEach(function (it) {
+    var key = String(it.namaProduk || '').trim().toLowerCase();
+    if (key && !seenProd[key]) {
+      seenProd[key] = true;
+      uniqueProdukNames.push(it.namaProduk);
+    }
   });
   var summaryProdukName =
-    cleanItems.length === 1 ? firstItem.namaProduk : uniqueProdukNames.join(' + ');
+    uniqueProdukNames.length <= 1
+      ? (uniqueProdukNames[0] || firstItem.namaProduk)
+      : uniqueProdukNames.join(' + ');
 
   var uniqueTemplateNames = [];
   var seenTpl = {};
@@ -796,6 +904,14 @@ function mapPesananDoc(doc) {
     totalAmount: normalizeNonNegativeNumber(data.totalAmount),
     sisiProgress:
       data.sisiProgress && typeof data.sisiProgress === 'object' ? data.sisiProgress : {},
+    sablonPrintCount: Math.max(
+      0,
+      Number(
+        (data.sisiProgress && data.sisiProgress.__printCount !== undefined
+          ? data.sisiProgress.__printCount
+          : data.sablonPrintCount) || 0
+      ) || 0
+    ),
     fileDesigns: Array.isArray(data.fileDesigns) ? data.fileDesigns : [],
     expedisiId: data.expedisiId || '',
     namaExpedisi: data.namaExpedisi || '',
@@ -820,11 +936,13 @@ function mapPesananDoc(doc) {
     shopeeUpdateTime: Number(data.shopeeUpdateTime) || 0,
     shopeeShipByDate: Number(data.shopeeShipByDate) || 0,
     shopeeBuyerUsername: data.shopeeBuyerUsername || '',
+    shopeeBuyerUserId: Number(data.shopeeBuyerUserId) || 0,
     shopeePackageNumber: String(data.shopeePackageNumber || '').trim(),
     shopeePaymentMethod: String(data.shopeePaymentMethod || '').trim(),
     shopeeFinancial: data.shopeeFinancial || null,
     profitSummary: data.profitSummary || null,
     shopeeSyncedAt: data.shopeeSyncedAt || null,
+    deadlineManualOverride: Boolean(data.deadlineManualOverride),
     produkNames: Array.isArray(data.produkNames) ? cleanStringArray(data.produkNames) : [],
     kategoriNames: Array.isArray(data.kategoriNames) ? cleanStringArray(data.kategoriNames) : [],
     searchTokens: Array.isArray(data.searchTokens) ? cleanStringArray(data.searchTokens) : [],
@@ -1106,6 +1224,8 @@ export const ZcpPesananService = {
   getOrderTotalSisi: getOrderTotalSisi,
   getKontribusiEntrySisi: getKontribusiEntrySisi,
   getOrderProductsSummary: getOrderProductsSummary,
+  getOrderCompactProductSummary: getOrderCompactProductSummary,
+  resolveOrderDeadlineDays: resolveOrderDeadlineDays,
 
   getCachedPesanan: function (id) {
     return latestPesananMap[id] || null;
@@ -1264,6 +1384,9 @@ export const ZcpPesananService = {
         var doneB = Boolean(ob.statusSelesai);
         if (doneA !== doneB) return doneA ? 1 : -1;
         if (!doneA) {
+          var shipA = isShopeeOrderShippedOrClosed(oa);
+          var shipB = isShopeeOrderShippedOrClosed(ob);
+          if (shipA !== shipB) return shipA ? -1 : 1;
           var daysA = getDaysUntilDeadline(oa.tanggalDeadline);
           var daysB = getDaysUntilDeadline(ob.tanggalDeadline);
           var hasA = daysA !== null;
@@ -1591,11 +1714,16 @@ export const ZcpPesananService = {
       throw new Error('Tanggal deadline tidak boleh lebih awal dari tanggal mulai.');
     }
 
-    await db.collection(PESANAN_COLLECTION).doc(id).update({
+    var updatePayload = {
       tanggalMulai: mulai,
       tanggalDeadline: deadline,
       updatedAt: ZcpFirebase.serverTimestamp()
-    });
+    };
+    var cachedOrder = latestPesananMap[id] || null;
+    if (!cachedOrder || !cachedOrder.statusSelesai) {
+      updatePayload.deadlineManualOverride = true;
+    }
+    await db.collection(PESANAN_COLLECTION).doc(id).update(updatePayload);
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({
@@ -1628,7 +1756,10 @@ export const ZcpPesananService = {
     var ts = ZcpFirebase.serverTimestamp();
     var updateData = { updatedAt: ts };
     if (mulai) updateData.tanggalMulai = mulai;
-    if (deadline) updateData.tanggalDeadline = deadline;
+    if (deadline) {
+      updateData.tanggalDeadline = deadline;
+      updateData.deadlineManualOverride = true;
+    }
 
     for (var i = 0; i < ids.length; i++) {
       var ref = db.collection(PESANAN_COLLECTION).doc(ids[i]);
@@ -1651,7 +1782,7 @@ export const ZcpPesananService = {
     }
   },
 
-  updateKontribusi: async function (id, rawEntries, orderMeta) {
+  updateKontribusi: async function (id, rawEntries, orderMeta, produkList) {
     var db = getDbOrThrow();
     if (!id) {
       throw new Error('ID pesanan tidak valid.');
@@ -1666,7 +1797,7 @@ export const ZcpPesananService = {
       );
     }
 
-    var entries = normalizeKontribusiList(rawEntries, orderMeta);
+    var entries = normalizeKontribusiList(rawEntries, orderMeta, produkList);
     var orderItems = getOrderProdukItems(orderMeta);
     if (orderItems.length > 1) {
       for (var i = 0; i < orderItems.length; i++) {
@@ -1746,14 +1877,10 @@ export const ZcpPesananService = {
       (ZcpActivityLogService && ZcpActivityLogService.getCurrentActor()) || {};
 
     if (done) {
-      if (isShopeeOrderShippedOrClosed(orderMeta)) {
-        throw new Error(
-          'Pesanan tidak dapat ditandai selesai di Operasional karena status Shopee sudah dikirim/selesai/dibatalkan.'
-        );
-      }
+      var shippedOrClosed = isShopeeOrderShippedOrClosed(orderMeta);
       var targetQty = Number(orderMeta && orderMeta.jumlahProduk) || 0;
       var totalKontribusi = Number(orderMeta && orderMeta.kontribusiTotal) || 0;
-      if (totalKontribusi !== targetQty) {
+      if (!shippedOrClosed && totalKontribusi !== targetQty) {
         throw new Error(
           'Pesanan belum dapat ditandai selesai. Total kontribusi karyawan harus sama dengan jumlah pesanan (' +
             totalKontribusi +
@@ -1992,6 +2119,7 @@ export const ZcpPesananService = {
       shopeeUpdateTime: Number(payload.shopeeUpdateTime) || 0,
       shopeeShipByDate: Number(payload.shopeeShipByDate) || 0,
       shopeeBuyerUsername: shopeeBuyerUsername,
+      shopeeBuyerUserId: Number(payload.shopeeBuyerUserId) || 0,
       shopeePackageNumber: clean.shopeePackageNumber,
       shopeePaymentMethod: clean.shopeePaymentMethod,
       shopeeFinancial: payload.shopeeFinancial || null,
@@ -2015,7 +2143,7 @@ export const ZcpPesananService = {
 
   computeDeadlineAfterDaysYmd: function (docOrOrder, fallbackSec, days) {
     var obj = docOrOrder && typeof docOrOrder === 'object' ? docOrOrder : {};
-    var addDays = Number(days) > 0 ? Number(days) : 9;
+    var addDays = Number(days) > 0 ? Number(days) : 7;
     var baseSec = 0;
 
     var cTime = Number(obj.create_time || obj.shopeeCreateTime || 0);
@@ -2058,13 +2186,22 @@ export const ZcpPesananService = {
     }
   },
 
-  backfillMissingDeadlines9Days: async function (limitCount, skipIdsMap) {
+  syncActiveOrderDeadlinesFromCategories: async function (kategoriList, limitCount, skipIdsMap) {
     var db = getDbOrThrow();
     var cap = Math.max(1, parseInt(limitCount, 10) || 300);
     var skipMap = skipIdsMap && typeof skipIdsMap === 'object' ? skipIdsMap : {};
+    var kats = Array.isArray(kategoriList) ? kategoriList : [];
+    if (!kats.length && ZcpMasterService && typeof ZcpMasterService.fetchKategoriProduk === 'function') {
+      try {
+        kats = await ZcpMasterService.fetchKategoriProduk();
+      } catch (e) {
+        kats = [];
+      }
+    }
+
     var snap = await db
       .collection(PESANAN_COLLECTION)
-      .where('tanggalDeadline', '==', '')
+      .where('statusSelesai', '==', false)
       .limit(cap)
       .get();
     var docs = snap && Array.isArray(snap.docs) ? snap.docs : [];
@@ -2077,9 +2214,12 @@ export const ZcpPesananService = {
       var d = docs[i];
       if (!d || skipMap[d.id]) continue;
       var data = d.data() || {};
-      if (String(data.tanggalDeadline || '').trim()) continue;
-      var ymd = this.computeDeadlineAfterDaysYmd(data, nowSec, 9);
-      if (ymd) {
+      if (data.statusSelesai === true || data.deadlineManualOverride === true) continue;
+      if (isShopeeOrderShippedOrClosed(data)) continue;
+      var days = resolveOrderDeadlineDays(data, kats, 7);
+      var ymd = this.computeDeadlineAfterDaysYmd(data, nowSec, days);
+      var currentDeadline = String(data.tanggalDeadline || '').trim();
+      if (ymd && currentDeadline !== ymd) {
         toUpdate.push({ ref: d.ref, ymd: ymd });
       }
     }
@@ -2098,6 +2238,10 @@ export const ZcpPesananService = {
       await batch.commit();
     }
     return toUpdate.length;
+  },
+
+  backfillMissingDeadlines9Days: async function (limitCount, skipIdsMap, kategoriList) {
+    return await this.syncActiveOrderDeadlinesFromCategories(kategoriList, limitCount, skipIdsMap);
   },
 
   updateOrderBiayaTambahanAndProfit: async function (id, biayaTambahan, profitSummary, orderLabel) {
