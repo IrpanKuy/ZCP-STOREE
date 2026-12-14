@@ -1058,7 +1058,7 @@
         </button>
       </div>
 
-      <form @submit.prevent="saveKontribusiModal">
+      <form @submit.prevent="saveKontribusiModal(false)">
         <div class="modal-body">
           <div v-if="kontribusiModal.error" class="alert alert-danger" role="alert">
             <span class="material-symbols-rounded">error</span>
@@ -1131,7 +1131,7 @@
           </div>
         </div>
 
-        <div class="modal-footer">
+        <div class="modal-footer" style="flex-wrap: wrap; gap: 8px;">
           <button
             type="button"
             class="btn btn-secondary"
@@ -1145,8 +1145,19 @@
             class="btn btn-primary"
             :disabled="kontribusiModal.saving || kontribusiModalExceeds || !kontribusiModal.rows.length"
           >
-            <span v-if="kontribusiModal.saving" class="spinner spinner-sm"></span>
-            <span>{{ kontribusiModal.saving ? 'Menyimpan...' : 'Simpan Kontribusi' }}</span>
+            <span v-if="kontribusiModal.saving && kontribusiModal.savingMode !== 'complete'" class="spinner spinner-sm"></span>
+            <span>{{ kontribusiModal.saving && kontribusiModal.savingMode !== 'complete' ? 'Menyimpan...' : 'Simpan Kontribusi' }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-success"
+            :disabled="kontribusiModal.saving || kontribusiModalExceeds || !kontribusiModal.rows.length || !canSaveAndCompleteKontribusiModal"
+            :title="canSaveAndCompleteKontribusiModal ? 'Simpan kontribusi lalu langsung tandai pesanan Selesai' : 'Isi total kontribusi sesuai jumlah pesanan (' + getOrderTotalQty(kontribusiModal.order) + ' pcs) agar bisa langsung Selesai'"
+            @click="saveKontribusiModal(true)"
+          >
+            <span v-if="kontribusiModal.saving && kontribusiModal.savingMode === 'complete'" class="spinner spinner-sm"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 17px;">check_circle</span>
+            <span>{{ kontribusiModal.saving && kontribusiModal.savingMode === 'complete' ? 'Menyelesaikan...' : 'Simpan & Selesai' }}</span>
           </button>
         </div>
       </form>
@@ -1342,6 +1353,7 @@ export default {
         order: null,
         rows: [],
         saving: false,
+        savingMode: 'save',
         error: ''
       }
     };
@@ -1672,6 +1684,12 @@ export default {
     kontribusiModalExceeds: function () {
       var target = this.getOrderTotalQty(this.kontribusiModal.order);
       return this.kontribusiDraftTotal > target;
+    },
+    canSaveAndCompleteKontribusiModal: function () {
+      var order = this.kontribusiModal.order;
+      if (!order || order.statusSelesai) return false;
+      if (this.isShopeeShippedOrClosed(order)) return true;
+      return this.kontribusiDraftTotal === this.getOrderTotalQty(order);
     }
   },
   methods: {
@@ -2563,6 +2581,7 @@ export default {
         order: order,
         rows: rows,
         saving: false,
+        savingMode: 'save',
         error: ''
       };
     },
@@ -2571,11 +2590,13 @@ export default {
       this.kontribusiModal.visible = false;
       this.kontribusiModal.order = null;
       this.kontribusiModal.rows = [];
+      this.kontribusiModal.savingMode = 'save';
       this.kontribusiModal.error = '';
     },
-    saveKontribusiModal: async function () {
+    saveKontribusiModal: async function (alsoComplete) {
       var order = this.kontribusiModal.order;
       if (!order || this.kontribusiModal.saving) return;
+      var markComplete = alsoComplete === true;
 
       this.kontribusiModal.error = '';
       var target = this.getOrderTotalQty(order);
@@ -2595,6 +2616,20 @@ export default {
         return;
       }
 
+      if (markComplete && !this.isShopeeShippedOrClosed(order) && total !== target) {
+        var incompleteMsg =
+          'Untuk langsung menandai Selesai, total kontribusi harus sama dengan jumlah pesanan (' +
+          total +
+          '/' +
+          target +
+          ' pcs).';
+        this.kontribusiModal.error = incompleteMsg;
+        if (ZcpAlert) {
+          ZcpAlert.warning(incompleteMsg, 'Kontribusi Belum Lengkap');
+        }
+        return;
+      }
+
       var payloadEntries = (this.kontribusiModal.rows || []).map(function (r) {
         return {
           uid: r.uid,
@@ -2605,6 +2640,7 @@ export default {
       });
 
       this.kontribusiModal.saving = true;
+      this.kontribusiModal.savingMode = markComplete ? 'complete' : 'save';
       try {
         var res = await ZcpPesananService.updateKontribusi(
           order.id,
@@ -2612,18 +2648,40 @@ export default {
           order,
           this.produkList
         );
-        this.kontribusiModal.visible = false;
-        this.$emit('notify', {
-          type: 'success',
-          message:
-            'Kontribusi "' +
-            order.namaPemesan +
-            '" tersimpan (' +
-            res.kontribusiTotal +
-            '/' +
-            target +
-            ' pcs).'
-        });
+        if (markComplete) {
+          var updatedMeta = Object.assign({}, order, {
+            kontribusi: res.kontribusi,
+            kontribusiUids: res.kontribusiUids,
+            kontribusiTotal: res.kontribusiTotal,
+            jumlahProduk: target
+          });
+          await ZcpPesananService.toggleStatusSelesai(order.id, true, updatedMeta);
+          this.kontribusiModal.visible = false;
+          this.$emit('notify', {
+            type: 'success',
+            message:
+              'Kontribusi disimpan & pesanan "' +
+              order.namaPemesan +
+              '" ditandai Selesai (' +
+              res.kontribusiTotal +
+              '/' +
+              target +
+              ' pcs).'
+          });
+        } else {
+          this.kontribusiModal.visible = false;
+          this.$emit('notify', {
+            type: 'success',
+            message:
+              'Kontribusi "' +
+              order.namaPemesan +
+              '" tersimpan (' +
+              res.kontribusiTotal +
+              '/' +
+              target +
+              ' pcs).'
+          });
+        }
         this.refreshAfterMutation();
       } catch (err) {
         var msg = (err && err.message) || 'Gagal menyimpan kontribusi.';
@@ -2633,6 +2691,7 @@ export default {
         }
       } finally {
         this.kontribusiModal.saving = false;
+        this.kontribusiModal.savingMode = 'save';
       }
     },
     handleToggleSelesai: async function (order) {

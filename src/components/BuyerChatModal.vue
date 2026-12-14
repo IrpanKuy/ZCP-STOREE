@@ -96,6 +96,9 @@
           <p style="margin: 0;">
             Pembeli ini belum memiliki riwayat chat dengan toko atau percakapan tidak ditemukan di Shopee.
           </p>
+          <p v-if="debugSummaryText" class="form-hint" style="margin: 8px 0 0; font-size: 11.5px;">
+            {{ debugSummaryText }}
+          </p>
         </div>
 
         <!-- Daftar Pesan Read-Only -->
@@ -153,6 +156,7 @@ export default {
       errorMsg: '',
       messages: [],
       remoteBuyerNote: '',
+      debugInfo: null,
       reqSeq: 0
     };
   },
@@ -172,6 +176,30 @@ export default {
       var fromRemote = String(this.remoteBuyerNote || '').trim();
       var fromOrder = String((this.order && this.order.catatan) || '').trim();
       return fromRemote || fromOrder;
+    },
+    debugSummaryText: function () {
+      var info = this.debugInfo;
+      if (!info || typeof info !== 'object') return '';
+      var parts = [];
+      if (typeof info.scannedConversations === 'number') {
+        parts.push(
+          'Diperiksa ' +
+            info.scannedConversations +
+            ' percakapan (' +
+            (info.pagesScanned || 0) +
+            ' halaman)'
+        );
+      }
+      if (info.buyerUserId) {
+        parts.push('Buyer ID: ' + info.buyerUserId);
+      }
+      if (info.buyerUsername) {
+        parts.push('Username: ' + info.buyerUsername);
+      }
+      if (info.detailError) {
+        parts.push('Info detail: ' + info.detailError);
+      }
+      return parts.join(' • ');
     }
   },
   watch: {
@@ -194,6 +222,7 @@ export default {
       this.errorMsg = '';
       this.messages = [];
       this.remoteBuyerNote = '';
+      this.debugInfo = null;
     },
     formatMsgTime: function (secOrMs) {
       var num = Number(secOrMs) || 0;
@@ -225,13 +254,16 @@ export default {
       this.loading = true;
       try {
         var res = await ZcpShopeeGatewayService.fetchBuyerChat({
+          orderId: o.id || '',
           orderSn: o.shopeeOrderSn || '',
           buyerUserId: Number(o.shopeeBuyerUserId) || 0,
           buyerUsername: o.shopeeBuyerUsername || o.namaPemesan || '',
           namaPemesan: o.namaPemesan || '',
+          conversationId: o.shopeeConversationId || '',
           pageSize: 50
         });
         if (mySeq !== this.reqSeq) return;
+        this.debugInfo = res && res.debugInfo ? res.debugInfo : null;
         if (res && res.buyerNote) {
           this.remoteBuyerNote = String(res.buyerNote || '').trim();
         }

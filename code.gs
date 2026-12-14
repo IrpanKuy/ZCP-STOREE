@@ -2934,18 +2934,64 @@ function spExtractShopeeChatErrorText(err) {
   return msg || "Gagal mengambil riwayat chat dari Shopee.";
 }
 
+function spParseChatContent(rawContent) {
+  if (!rawContent) return {};
+  if (typeof rawContent === "object") return rawContent;
+  if (typeof rawContent === "string") {
+    var trimmed = rawContent.trim();
+    if (trimmed.charAt(0) === "{") {
+      try {
+        var parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch (e) {}
+    }
+    return { text: trimmed };
+  }
+  return {};
+}
+
+function spExtractConversationArray(resp) {
+  if (!resp || typeof resp !== "object") return [];
+  if (Array.isArray(resp.conversations)) return resp.conversations;
+  if (Array.isArray(resp.conversation_list)) return resp.conversation_list;
+  if (Array.isArray(resp.list)) return resp.list;
+  if (resp.data && Array.isArray(resp.data.conversations)) return resp.data.conversations;
+  if (resp.data && Array.isArray(resp.data.conversation_list)) return resp.data.conversation_list;
+  return [];
+}
+
+function spExtractMessageArray(resp) {
+  if (!resp || typeof resp !== "object") return [];
+  if (Array.isArray(resp.messages)) return resp.messages;
+  if (Array.isArray(resp.message_list)) return resp.message_list;
+  if (Array.isArray(resp.list)) return resp.list;
+  if (resp.data && Array.isArray(resp.data.messages)) return resp.data.messages;
+  if (resp.data && Array.isArray(resp.data.message_list)) return resp.data.message_list;
+  return [];
+}
+
+function spNormalizeChatUsername(str) {
+  return String(str || "")
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase();
+}
+
 function handleShopeeFetchBuyerChatAction(payload) {
   var p = payload || {};
+  var orderId = String(p.orderId || "").trim();
   var orderSn = String(p.orderSn || "").trim();
   var buyerUserId = Number(p.buyerUserId) || 0;
   var buyerUsername = String(p.buyerUsername || "").trim();
   var namaPemesan = String(p.namaPemesan || "").trim();
-  var pageSize = Math.min(100, Math.max(10, Number(p.pageSize) || 50));
+  var cachedConversationId = String(p.conversationId || "").trim();
+  var maxMessages = Math.min(100, Math.max(25, Number(p.pageSize) || 50));
   var cfg = getShopeeConfig();
   var myShopId = Number(cfg.shopId) || 0;
   var buyerNote = "";
+  var detailError = "";
 
-  if (orderSn) {
+  if (orderSn && (!buyerUserId || !buyerUsername)) {
     try {
       var detailRes = shopeeRequestRaw("/api/v2/order/get_order_detail", {
         method: "get",
@@ -2972,75 +3018,145 @@ function handleShopeeFetchBuyerChatAction(payload) {
         buyerNote = String(ord.message_to_seller || ord.note || "").trim();
       }
     } catch (detailErr) {
-      // Abaikan jika gagal mengambil detail tambahan; lanjut ke chat jika buyerUserId/username ada
+      detailError = String((detailErr && detailErr.message) || detailErr || "");
     }
-  }
-
-  var conversationId = "";
-  try {
-    if (buyerUserId > 0) {
-      try {
-        var oneRes = shopeeRequestRaw("/api/v2/sellerchat/get_one_conversation", {
-          method: "get",
-          query: {
-            to_id: buyerUserId,
-          },
-        });
-        var oneConv = oneRes && oneRes.response ? oneRes.response : null;
-        if (oneConv && oneConv.conversation_id) {
-          conversationId = String(oneConv.conversation_id).trim();
-        }
-      } catch (oneErr) {
-        var oneMsg = String((oneErr && oneErr.message) || oneErr);
-        if (
-          oneMsg.indexOf("error_auth") !== -1 ||
-          oneMsg.indexOf("error_permission") !== -1
-        ) {
-          return jsonResponse({
-            success: true,
-            data: {
-              supported: false,
-              permissionError: spExtractShopeeChatErrorText(oneErr),
-              buyerUserId: buyerUserId,
-              buyerUsername: buyerUsername,
-              buyerNote: buyerNote,
-              conversationId: "",
-              messages: [],
-            },
-          });
-        }
-      }
-    }
-
-    if (!conversationId) {
-      var listRes = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
+  } else if (orderSn) {
+    try {
+      var noteRes = shopeeRequestRaw("/api/v2/order/get_order_detail", {
         method: "get",
         query: {
-          direction: "latest",
-          type: "all",
-          page_size: 25,
+          order_sn_list: orderSn,
+          response_optional_fields:
+            "note,message_to_seller,buyer_user_id,buyer_username",
         },
       });
-      var convList =
-        listRes &&
-        listRes.response &&
-        Array.isArray(listRes.response.conversations)
-          ? listRes.response.conversations
+      var nList =
+        noteRes &&
+        noteRes.response &&
+        Array.isArray(noteRes.response.order_list)
+          ? noteRes.response.order_list
           : [];
-      var targetLower = (buyerUsername || namaPemesan).toLowerCase();
-      for (var cIdx = 0; cIdx < convList.length; cIdx++) {
-        var conv = convList[cIdx];
-        if (!conv || !conv.conversation_id) continue;
-        var toId = Number(conv.to_id) || 0;
-        var toName = String(conv.to_name || "").trim().toLowerCase();
-        if (
-          (buyerUserId > 0 && toId === buyerUserId) ||
-          (targetLower && toName && toName === targetLower)
-        ) {
-          conversationId = String(conv.conversation_id).trim();
-          if (!buyerUserId && toId > 0) buyerUserId = toId;
+      if (nList.length > 0 && nList[0]) {
+        buyerNote = String(
+          nList[0].message_to_seller || nList[0].note || ""
+        ).trim();
+      }
+    } catch (noteErr) {}
+  }
+
+  var conversationId = cachedConversationId;
+  var pagesScanned = 0;
+  var scannedConversations = 0;
+  var firstPageKeys = [];
+  var sampleToNames = [];
+
+  try {
+    if (!conversationId) {
+      var targetUserA = spNormalizeChatUsername(buyerUsername);
+      var targetUserB = spNormalizeChatUsername(namaPemesan);
+      var maxPages = 15;
+      var nextNano = "";
+      var nextToken = "";
+      var prevCursorKey = "";
+
+      for (var page = 0; page < maxPages; page++) {
+        var query = {
+          direction: page === 0 ? "latest" : "older",
+          type: "all",
+          page_size: 25,
+        };
+        if (nextNano) {
+          query.next_timestamp_nano = nextNano;
+        } else if (nextToken) {
+          query.page_token = nextToken;
+        }
+
+        var listRes = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
+          method: "get",
+          query: query,
+        });
+        pagesScanned += 1;
+
+        var respObj = listRes && listRes.response ? listRes.response : {};
+        if (page === 0 && respObj && typeof respObj === "object") {
+          firstPageKeys = Object.keys(respObj);
+        }
+
+        var convList = spExtractConversationArray(respObj);
+        scannedConversations += convList.length;
+
+        for (var cIdx = 0; cIdx < convList.length; cIdx++) {
+          var conv = convList[cIdx];
+          if (!conv || !conv.conversation_id) continue;
+          var toId = Number(conv.to_id || conv.buyer_id || 0);
+          var rawToName = String(conv.to_name || conv.buyer_username || "").trim();
+          var toNameNorm = spNormalizeChatUsername(rawToName);
+          if (sampleToNames.length < 5 && rawToName) {
+            sampleToNames.push(rawToName);
+          }
+
+          var idMatch =
+            buyerUserId > 0 && toId > 0 && String(toId) === String(buyerUserId);
+          var nameMatch =
+            Boolean(toNameNorm) &&
+            ((targetUserA && toNameNorm === targetUserA) ||
+              (targetUserB && toNameNorm === targetUserB));
+
+          if (idMatch || nameMatch) {
+            conversationId = String(conv.conversation_id).trim();
+            if (!buyerUserId && toId > 0) buyerUserId = toId;
+            if (!buyerUsername && rawToName) buyerUsername = rawToName;
+            break;
+          }
+        }
+
+        if (conversationId) break;
+        if (!convList.length) break;
+
+        var pageResult =
+          respObj.page_result && typeof respObj.page_result === "object"
+            ? respObj.page_result
+            : {};
+        var nextCursorObj =
+          pageResult.next_cursor && typeof pageResult.next_cursor === "object"
+            ? pageResult.next_cursor
+            : {};
+        var hasMore = Boolean(
+          pageResult.more !== undefined
+            ? pageResult.more
+            : respObj.has_more !== undefined
+              ? respObj.has_more
+              : respObj.more
+        );
+        var candidateNano = String(
+          nextCursorObj.next_message_time_nano ||
+            pageResult.next_message_time_nano ||
+            pageResult.next_timestamp_nano ||
+            respObj.next_timestamp_nano ||
+            ""
+        ).trim();
+        var candidateToken = String(
+          pageResult.next_page_token || respObj.next_page_token || ""
+        ).trim();
+
+        if (!candidateNano && !candidateToken && hasMore && convList.length > 0) {
+          var lastConv = convList[convList.length - 1] || {};
+          var lastTs = Number(lastConv.last_message_timestamp || 0);
+          if (lastTs > 0) {
+            candidateNano =
+              lastTs > 999999999999999
+                ? String(lastTs)
+                : String(lastTs) + "000000000";
+          }
+        }
+
+        var cursorKey = candidateNano || candidateToken;
+        if (!hasMore || !cursorKey || cursorKey === prevCursorKey) {
           break;
         }
+        prevCursorKey = cursorKey;
+        nextNano = candidateNano;
+        nextToken = candidateToken;
       }
     }
 
@@ -3054,38 +3170,114 @@ function handleShopeeFetchBuyerChatAction(payload) {
           buyerNote: buyerNote,
           conversationId: "",
           messages: [],
+          debugInfo: {
+            pagesScanned: pagesScanned,
+            scannedConversations: scannedConversations,
+            buyerUserId: buyerUserId,
+            buyerUsername: buyerUsername || namaPemesan,
+            responseKeys: firstPageKeys,
+            sampleToNames: sampleToNames,
+            detailError: detailError,
+          },
         },
       });
     }
 
-    var msgRes = shopeeRequestRaw("/api/v2/sellerchat/get_message", {
-      method: "get",
-      query: {
+    // Best-effort cache conversationId & buyerUserId ke Firestore agar buka ulang instan
+    if (orderId && !cachedConversationId) {
+      try {
+        var fbCfg = getFirebaseServiceConfig();
+        if (fbCfg && fbCfg.configured) {
+          var cachePatch = { shopeeConversationId: conversationId };
+          var cacheMask = ["shopeeConversationId"];
+          if (buyerUserId > 0) {
+            cachePatch.shopeeBuyerUserId = buyerUserId;
+            cacheMask.push("shopeeBuyerUserId");
+          }
+          fsSetDoc("pesanan/" + orderId, cachePatch, cacheMask);
+        }
+      } catch (cacheErr) {}
+    }
+
+    var allRawMsgs = [];
+    var seenMsgIds = {};
+    var msgOffset = "";
+    var msgPages = Math.min(4, Math.ceil(maxMessages / 25));
+
+    for (var mp = 0; mp < msgPages; mp++) {
+      var msgQuery = {
         conversation_id: conversationId,
-        page_size: pageSize,
-      },
-    });
-    var rawMsgs =
-      msgRes && msgRes.response && Array.isArray(msgRes.response.messages)
-        ? msgRes.response.messages
-        : [];
+        page_size: 25,
+      };
+      if (msgOffset) {
+        msgQuery.offset = msgOffset;
+      }
+      var msgRes = shopeeRequestRaw("/api/v2/sellerchat/get_message", {
+        method: "get",
+        query: msgQuery,
+      });
+      var msgRespObj = msgRes && msgRes.response ? msgRes.response : {};
+      var batchMsgs = spExtractMessageArray(msgRespObj);
+      if (!batchMsgs.length) break;
+
+      var addedInPage = 0;
+      for (var bm = 0; bm < batchMsgs.length; bm++) {
+        var rawM = batchMsgs[bm] || {};
+        var mid = String(rawM.message_id || "m_" + mp + "_" + bm);
+        if (!seenMsgIds[mid]) {
+          seenMsgIds[mid] = true;
+          allRawMsgs.push(rawM);
+          addedInPage += 1;
+        }
+      }
+
+      var msgPageRes =
+        msgRespObj.page_result && typeof msgRespObj.page_result === "object"
+          ? msgRespObj.page_result
+          : {};
+      var msgHasMore = Boolean(
+        msgPageRes.more !== undefined
+          ? msgPageRes.more
+          : msgRespObj.has_more !== undefined
+            ? msgRespObj.has_more
+            : false
+      );
+      var nextOffset = String(
+        msgPageRes.next_offset ||
+          msgRespObj.next_offset ||
+          (batchMsgs[batchMsgs.length - 1] &&
+            batchMsgs[batchMsgs.length - 1].message_id) ||
+          ""
+      ).trim();
+
+      if (!msgHasMore || !nextOffset || nextOffset === msgOffset || addedInPage === 0) {
+        break;
+      }
+      msgOffset = nextOffset;
+    }
+
     var mappedMsgs = [];
-    for (var mIdx = 0; mIdx < rawMsgs.length; mIdx++) {
-      var m = rawMsgs[mIdx] || {};
-      var content = m.content && typeof m.content === "object" ? m.content : {};
+    for (var mIdx = 0; mIdx < allRawMsgs.length; mIdx++) {
+      var m = allRawMsgs[mIdx] || {};
+      var content = spParseChatContent(m.content);
       var fromShopId = Number(m.from_shop_id) || 0;
       var fromId = Number(m.from_id) || 0;
+      var srcStr = String(m.source || "").toLowerCase();
       var isSeller =
         (myShopId > 0 && fromShopId === myShopId) ||
-        (buyerUserId > 0 && fromId > 0 && fromId !== buyerUserId);
-      var text = String(content.text || "").trim();
+        srcStr === "seller" ||
+        srcStr === "shop" ||
+        (buyerUserId > 0 && fromId > 0 && String(fromId) !== String(buyerUserId));
+      var text = String(content.text || content.translation_text || "").trim();
       if (!text && content.order_sn) {
         text = "Pesanan Shopee: " + content.order_sn;
       } else if (!text && content.item_id) {
         text = "Produk ID: " + content.item_id;
+      } else if (!text && content.sticker_id) {
+        text = "[Stiker]";
       }
       var imageUrl = String(
-        content.url || content.thumb_url || content.image_url || ""
+        content.url || content.image_url || content.thumb_url || ""
       ).trim();
 
       mappedMsgs.push({
@@ -3093,7 +3285,7 @@ function handleShopeeFetchBuyerChatAction(payload) {
         messageType: String(m.message_type || "text"),
         text: text,
         imageUrl: imageUrl,
-        timestamp: Number(m.created_timestamp) || 0,
+        timestamp: Number(m.created_timestamp || m.create_time || m.timestamp || 0),
         isSeller: isSeller,
         senderLabel: isSeller
           ? String(m.sub_account_name || "").trim() || "Toko"
@@ -3126,6 +3318,18 @@ function handleShopeeFetchBuyerChatAction(payload) {
       },
     });
   }
+}
+
+function testFetchShopeeChatSample() {
+  var res = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
+    method: "get",
+    query: {
+      direction: "latest",
+      type: "all",
+      page_size: 5,
+    },
+  });
+  Logger.log(JSON.stringify(res, null, 2));
 }
 
 /* =====================================================================

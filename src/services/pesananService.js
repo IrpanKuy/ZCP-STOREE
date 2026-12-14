@@ -937,6 +937,7 @@ function mapPesananDoc(doc) {
     shopeeShipByDate: Number(data.shopeeShipByDate) || 0,
     shopeeBuyerUsername: data.shopeeBuyerUsername || '',
     shopeeBuyerUserId: Number(data.shopeeBuyerUserId) || 0,
+    shopeeConversationId: String(data.shopeeConversationId || '').trim(),
     shopeePackageNumber: String(data.shopeePackageNumber || '').trim(),
     shopeePaymentMethod: String(data.shopeePaymentMethod || '').trim(),
     shopeeFinancial: data.shopeeFinancial || null,
