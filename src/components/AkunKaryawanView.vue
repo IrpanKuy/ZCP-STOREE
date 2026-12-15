@@ -42,13 +42,27 @@
       <div class="kpi-divider"></div>
       <div class="kpi-footer">Fokus eksekusi produksi &amp; checklist sablon</div>
     </div>
+
+    <div class="kpi-card kpi-amber">
+      <div class="kpi-top">
+        <div>
+          <div class="kpi-label">Akses Helper</div>
+          <div class="kpi-value">{{ helperCount }}</div>
+        </div>
+        <div class="kpi-icon-box">
+          <span class="material-symbols-rounded">support_agent</span>
+        </div>
+      </div>
+      <div class="kpi-divider"></div>
+      <div class="kpi-footer">Khusus isi tugas helper &amp; pantau bayaran</div>
+    </div>
   </div>
 
   <div class="card">
     <div class="panel-toolbar">
       <div class="panel-heading">
         <h2>Akun Karyawan &amp; Admin</h2>
-        <p>Buat akun login baru dan tentukan hak akses Admin atau Karyawan.</p>
+        <p>Buat akun login baru dan tentukan hak akses Admin, Karyawan, atau Helper.</p>
       </div>
 
       <div class="panel-actions">
@@ -76,6 +90,7 @@
           <option value="all">Semua Role</option>
           <option value="admin">Admin</option>
           <option value="karyawan">Karyawan</option>
+          <option value="helper">Helper</option>
           <option value="superadmin">Superadmin</option>
         </select>
 
@@ -156,7 +171,13 @@
               <span class="role-badge" :class="u.role">{{ roleLabel(u.role) }}</span>
             </td>
             <td data-label="Skema & Tarif Gaji">
-              <div style="display: flex; flex-direction: column; gap: 3px;">
+              <div v-if="u.role === 'helper'" style="display: flex; flex-direction: column; gap: 3px;">
+                <div>
+                  <span class="status-badge warn">Tugas Helper</span>
+                </div>
+                <div class="form-hint">Sesuai Master Tugas Helper</div>
+              </div>
+              <div v-else style="display: flex; flex-direction: column; gap: 3px;">
                 <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                   <span
                     class="status-badge"
@@ -315,100 +336,9 @@
             </div>
           </div>
 
-          <div class="form-row-2">
-            <div class="form-group">
-              <label class="form-label" for="akun-tipe-gaji">
-                Tipe Gaji <span class="required">*</span>
-              </label>
-              <select id="akun-tipe-gaji" v-model="form.tipeGaji" class="form-select" :disabled="saving">
-                <option value="borongan">Borongan (Per Sisi)</option>
-                <option value="perjam">Perjam</option>
-              </select>
-            </div>
-
-            <div v-if="form.tipeGaji === 'borongan'" class="form-group">
-              <label class="form-label" for="akun-borongan-sisi">
-                Tarif Borongan per Sisi (Rp)
-              </label>
-              <div class="input-prefix-wrap">
-                <span class="input-prefix-label">Rp</span>
-                <input
-                  id="akun-borongan-sisi"
-                  v-model.number="form.boronganPerSisi"
-                  type="number"
-                  min="0"
-                  step="100"
-                  class="form-control"
-                  placeholder="Contoh: 1500"
-                  :disabled="saving"
-                />
-              </div>
-            </div>
-
-            <div v-else class="form-group">
-              <label class="form-label" for="akun-tarif-jam">
-                Tarif Gaji per Jam (Rp)
-              </label>
-              <div class="input-prefix-wrap">
-                <span class="input-prefix-label">Rp</span>
-                <input
-                  id="akun-tarif-jam"
-                  v-model.number="form.tarifPerJam"
-                  type="number"
-                  min="0"
-                  step="500"
-                  class="form-control"
-                  placeholder="Contoh: 15000"
-                  :disabled="saving"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div class="form-row-2">
-            <div class="form-group">
-              <label class="form-label" for="akun-tipe-pokok">
-                Gaji Pokok (Skema Absensi) <span class="required">*</span>
-              </label>
-              <select id="akun-tipe-pokok" v-model="form.tipeGajiPokok" class="form-select" :disabled="saving">
-                <option value="harian">Harian (Absensi Harian)</option>
-                <option value="mingguan">Mingguan (Absensi Mingguan)</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="akun-gaji-pokok">
-                Nominal Gaji Pokok (Rp)
-              </label>
-              <div class="input-prefix-wrap">
-                <span class="input-prefix-label">Rp</span>
-                <input
-                  id="akun-gaji-pokok"
-                  v-model.number="form.gajiPokok"
-                  type="number"
-                  min="0"
-                  step="1000"
-                  class="form-control"
-                  :placeholder="form.tipeGajiPokok === 'mingguan' ? 'Contoh: 500000' : 'Contoh: 50000'"
-                  :disabled="saving"
-                />
-              </div>
-            </div>
-          </div>
-
-          <span class="form-hint" style="margin-top: -6px; margin-bottom: 14px; display: block;">
-            <template v-if="form.tipeGajiPokok === 'mingguan'">
-              <strong>Skema Mingguan:</strong> Absensi berlaku seminggu sekali (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / minggu</strong> bertambah jika tidak absen.
-            </template>
-            <template v-else>
-              <strong>Skema Harian:</strong> Absensi harian (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / hari</strong> hanya bertambah jika masuk dan tidak absen.
-            </template>
-          </span>
-
           <div
             v-if="!editingUser || (editingUser.uid !== currentUserUid && editingUser.role !== 'superadmin')"
             class="form-group"
-            style="margin-bottom: 0;"
           >
             <label class="form-label" for="akun-role">
               Hak Akses <span class="required">*</span>
@@ -416,15 +346,118 @@
             <select id="akun-role" v-model="form.role" class="form-select" :disabled="saving">
               <option value="karyawan">Karyawan</option>
               <option value="admin">Admin</option>
+              <option value="helper">Helper</option>
             </select>
             <span class="form-hint" style="margin-top: 6px;">
               <template v-if="form.role === 'admin'">
                 <strong>Admin:</strong> Akses penuh ke Dashboard, Pesanan, Operasional, Manajemen Sablon, dan Master Data (tanpa menu Pengaturan, Log Aktivitas, dan Buat Akun Karyawan).
               </template>
+              <template v-else-if="form.role === 'helper'">
+                <strong>Helper:</strong> Hanya dapat membuka halaman khusus Tugas Helper untuk memilih &amp; mencatat tugas (dari Master Tugas Helper) serta melihat total bayaran tanpa akses menu lain.
+              </template>
               <template v-else>
                 <strong>Karyawan:</strong> Read-only di Pesanan, tidak bisa atur rentang tanggal di Operasional, tidak bisa buat/edit/hapus Sablon, dan hanya bisa klik Batal Selesai untuk tugas yang diselesaikannya sendiri.
               </template>
             </span>
+          </div>
+
+          <template v-if="form.role !== 'helper'">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="akun-tipe-gaji">
+                  Tipe Gaji <span class="required">*</span>
+                </label>
+                <select id="akun-tipe-gaji" v-model="form.tipeGaji" class="form-select" :disabled="saving">
+                  <option value="borongan">Borongan (Per Sisi)</option>
+                  <option value="perjam">Perjam</option>
+                </select>
+              </div>
+
+              <div v-if="form.tipeGaji === 'borongan'" class="form-group">
+                <label class="form-label" for="akun-borongan-sisi">
+                  Tarif Borongan per Sisi (Rp)
+                </label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix-label">Rp</span>
+                  <input
+                    id="akun-borongan-sisi"
+                    v-model.number="form.boronganPerSisi"
+                    type="number"
+                    min="0"
+                    step="100"
+                    class="form-control"
+                    placeholder="Contoh: 1500"
+                    :disabled="saving"
+                  />
+                </div>
+              </div>
+
+              <div v-else class="form-group">
+                <label class="form-label" for="akun-tarif-jam">
+                  Tarif Gaji per Jam (Rp)
+                </label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix-label">Rp</span>
+                  <input
+                    id="akun-tarif-jam"
+                    v-model.number="form.tarifPerJam"
+                    type="number"
+                    min="0"
+                    step="500"
+                    class="form-control"
+                    placeholder="Contoh: 15000"
+                    :disabled="saving"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label class="form-label" for="akun-tipe-pokok">
+                  Gaji Pokok (Skema Absensi) <span class="required">*</span>
+                </label>
+                <select id="akun-tipe-pokok" v-model="form.tipeGajiPokok" class="form-select" :disabled="saving">
+                  <option value="harian">Harian (Absensi Harian)</option>
+                  <option value="mingguan">Mingguan (Absensi Mingguan)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="akun-gaji-pokok">
+                  Nominal Gaji Pokok (Rp)
+                </label>
+                <div class="input-prefix-wrap">
+                  <span class="input-prefix-label">Rp</span>
+                  <input
+                    id="akun-gaji-pokok"
+                    v-model.number="form.gajiPokok"
+                    type="number"
+                    min="0"
+                    step="1000"
+                    class="form-control"
+                    :placeholder="form.tipeGajiPokok === 'mingguan' ? 'Contoh: 500000' : 'Contoh: 50000'"
+                    :disabled="saving"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <span class="form-hint" style="margin-top: -6px; margin-bottom: 4px; display: block;">
+              <template v-if="form.tipeGajiPokok === 'mingguan'">
+                <strong>Skema Mingguan:</strong> Absensi berlaku seminggu sekali (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / minggu</strong> bertambah jika tidak absen.
+              </template>
+              <template v-else>
+                <strong>Skema Harian:</strong> Absensi harian (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / hari</strong> hanya bertambah jika masuk dan tidak absen.
+              </template>
+            </span>
+          </template>
+
+          <div v-else class="alert alert-info" style="margin-bottom: 0;">
+            <span class="material-symbols-rounded">support_agent</span>
+            <div>
+              Bayaran akun <strong>Helper</strong> dihitung otomatis dari daftar tugas di <strong>Master Tugas Helper</strong> yang dipilih saat helper mencatat tugas, dan langsung masuk ke menu <strong>Gaji &gt; Tugas Helper</strong>.
+            </div>
           </div>
         </div>
 
@@ -519,6 +552,11 @@ export default {
         return u.role === 'karyawan';
       }).length;
     },
+    helperCount: function () {
+      return this.usersList.filter(function (u) {
+        return u.role === 'helper';
+      }).length;
+    },
     filteredList: function () {
       var q = this.searchQuery.trim().toLowerCase();
       var rf = this.roleFilter;
@@ -550,6 +588,7 @@ export default {
     roleLabel: function (role) {
       if (role === 'superadmin') return 'Superadmin';
       if (role === 'admin') return 'Admin';
+      if (role === 'helper') return 'Helper';
       return 'Karyawan';
     },
     openAddModal: function () {

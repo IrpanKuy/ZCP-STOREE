@@ -60,6 +60,11 @@
       </div>
 
       <div class="panel-actions">
+        <button type="button" class="btn btn-secondary" @click="notepadOpen = true">
+          <span class="material-symbols-rounded" style="font-size: 19px;">edit_note</span>
+          <span>Buka Notepad</span>
+        </button>
+
         <button v-if="!isReadOnly" type="button" class="btn btn-primary" @click="openAddModal">
           <span class="material-symbols-rounded" style="font-size: 19px;">add</span>
           <span>Tambah Pesanan</span>
@@ -177,12 +182,15 @@
 
         <select
           v-model="sortOrder"
-          class="filter-select"
-          aria-label="Urutkan pesanan"
+          class="filter-select shopee-sort-select"
+          aria-label="Urutkan pesanan ala Shopee"
           @change="emitServerQuery"
         >
-          <option value="newest">Urutkan: Terbaru</option>
-          <option value="oldest">Urutkan: Terlama</option>
+          <option value="ready_asc">Urutkan: Tanggal Pesanan Siap Dikirim (Terlama ke Terbaru)</option>
+          <option value="ready_desc">Urutkan: Tanggal Pesanan Siap Dikirim (Terbaru ke Terlama)</option>
+          <option value="ship_by_asc">Urutkan: Batas Pengiriman (Terlama ke Terbaru)</option>
+          <option value="ship_by_desc">Urutkan: Batas Pengiriman (Terbaru ke Terlama)</option>
+          <option value="created_desc">Urutkan: Tanggal Pesanan Dibuat (Terbaru ke Terlama)</option>
         </select>
       </div>
     </div>
@@ -314,6 +322,15 @@
               >
                 <span class="material-symbols-rounded" style="font-size: 13px;">local_mall</span>
                 <span>{{ resolveOrderStatusShopeeName(order) }}</span>
+              </span>
+
+              <span
+                class="print-count-badge"
+                :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
+                title="Jumlah print sablon tercatat untuk pesanan ini"
+              >
+                <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
+                <span>Print: {{ getOrderPrintCount(order) }}x</span>
               </span>
 
               <span class="status-badge" :class="order.statusSelesai ? 'done' : 'active'">
@@ -713,6 +730,10 @@
             <div class="shopee-detail-kv">
               <span>Status Shopee</span>
               <strong>{{ resolveOrderStatusShopeeName(detailOrder) || 'Tanpa Status' }}</strong>
+            </div>
+            <div class="shopee-detail-kv">
+              <span>Jumlah Print Sablon</span>
+              <strong>Print: {{ getOrderPrintCount(detailOrder) }}x</strong>
             </div>
             <div class="shopee-detail-kv">
               <span>Jasa Kirim / Expedisi</span>
@@ -1550,6 +1571,13 @@
     :order="buyerChatOrder"
     @close="closeBuyerChatModal"
   ></buyer-chat-modal>
+
+  <!-- Notepad Pesanan Modal -->
+  <pesanan-notepad-modal
+    :visible="notepadOpen"
+    @close="notepadOpen = false"
+    @notify="$emit('notify', $event)"
+  ></pesanan-notepad-modal>
 </div>
 </template>
 
@@ -1692,11 +1720,12 @@ export default {
       produkFilter: '',
       asalFilter: '',
       statusShopeeFilter: '',
-      sortOrder: 'newest',
+      sortOrder: 'created_desc',
       searchDebounceTimer: null,
       currentPage: 1,
       localPageSize: this.defaultPageSize,
       detailOrder: null,
+      notepadOpen: false,
       lightboxImage: null,
       brokenImages: {},
       modalOpen: false,
@@ -1765,7 +1794,7 @@ export default {
           this.produkFilter ||
           this.asalFilter ||
           this.statusShopeeFilter ||
-          this.sortOrder !== 'newest'
+          this.sortOrder !== 'created_desc'
       );
     },
     statusTabs: function () {
@@ -1988,7 +2017,7 @@ export default {
         produk: this.produkFilter || '',
         statusShopee: this.statusShopeeFilter || '',
         deadlineFilter: 'all',
-        sortOrder: this.sortOrder || 'newest'
+        sortOrder: this.sortOrder || 'created_desc'
       };
     },
     emitServerQuery: function () {
@@ -2028,7 +2057,7 @@ export default {
       this.produkFilter = '';
       this.asalFilter = '';
       this.statusShopeeFilter = '';
-      this.sortOrder = 'newest';
+      this.sortOrder = 'created_desc';
       this.emitServerQuery();
     },
     onServerPageSizeChange: function (val) {
@@ -2293,6 +2322,9 @@ export default {
         }
       }
       return out;
+    },
+    getOrderPrintCount: function (order) {
+      return Math.max(0, Number(order && order.sablonPrintCount) || 0);
     },
     getOrderDisplayAmount: function (order) {
       if (!order) return 0;

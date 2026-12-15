@@ -24,6 +24,7 @@ function mapHelperTaskDoc(doc) {
   return {
     id: doc.id,
     helperId: data.helperId || '',
+    helperUid: data.helperUid || '',
     namaHelper: data.namaHelper || '',
     tugasId: data.tugasId || '',
     namaTugas: data.namaTugas || '',
@@ -79,8 +80,11 @@ export const ZcpHelperTaskService = {
         ? String(params.tanggal).trim()
         : ZcpAttendanceService.toYmd(new Date());
 
+    var helperUid = String(
+      (params && params.helperUid) || (helper && helper.helperUid) || ''
+    ).trim();
     var ts = ZcpFirebase.serverTimestamp();
-    var res = await db.collection(HELPER_TASK_LOGS_COLLECTION).add({
+    var docPayload = {
       helperId: String(helper.id).trim(),
       namaHelper: String(helper.namaHelper).trim(),
       tugasId: String(tugas.id).trim(),
@@ -88,11 +92,15 @@ export const ZcpHelperTaskService = {
       bayaran: bayaran,
       tanggal: tanggal,
       recordedByUid: actor.uid || '',
-      recordedByName: actor.nama || actor.email || 'Karyawan',
+      recordedByName: actor.nama || actor.email || helper.namaHelper || 'Helper',
       recordedByRole: actor.role || 'karyawan',
       createdAt: ts,
       updatedAt: ts
-    });
+    };
+    if (helperUid) {
+      docPayload.helperUid = helperUid;
+    }
+    var res = await db.collection(HELPER_TASK_LOGS_COLLECTION).add(docPayload);
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({

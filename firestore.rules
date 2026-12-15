@@ -28,6 +28,10 @@ service cloud.firestore {
       return isActiveUser() && hasUserDoc() && userDocData().role == 'karyawan';
     }
 
+    function isHelper() {
+      return isActiveUser() && hasUserDoc() && userDocData().role == 'helper';
+    }
+
     function isAdminOrSuper() {
       return isSuperAdmin() || isAdmin();
     }
@@ -72,6 +76,8 @@ service cloud.firestore {
                 'namaStatusShopee',
                 'shopeeOrderStatus',
                 'shopeeUpdateTime',
+                'shopeePayTime',
+                'shopeeShipByDate',
                 'shopeeFinancial',
                 'profitSummary',
                 'shopeeSyncedAt',
@@ -191,8 +197,10 @@ service cloud.firestore {
 
     // Master Data Produk (namaProduk + array namaSisi & templateSisi opsional saat tanpa sisi)
     match /master_produk/{produkId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaProduk)
         && request.resource.data.namaSisi is list
         && request.resource.data.namaSisi.size() >= 0
@@ -209,36 +217,46 @@ service cloud.firestore {
 
     // Master Data Expedisi (namaExpedisi)
     match /master_expedisi/{expedisiId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaExpedisi);
     }
 
     // Master Data Asal Pesanan (namaAsal)
     match /master_asal_pesanan/{asalId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaAsal);
     }
 
     // Master Data Kategori Produk (namaKategori)
     match /master_kategori_produk/{kategoriId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaKategori);
     }
 
     // Master Data Status Pesanan Shopee (namaStatus)
     match /master_status_shopee/{statusId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaStatus);
     }
 
     // Master Data Group Sablon (namaGroup, pesananIds)
     match /master_group_sablon/{groupId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaGroup);
     }
 
@@ -278,17 +296,12 @@ service cloud.firestore {
       allow read, create, update, delete: if isAdminOrSuper();
     }
 
-    // Master Data Helper (namaHelper, catatan)
-    match /master_helper/{helperId} {
-      allow read, delete: if isActiveUser();
-      allow create, update: if isActiveUser()
-        && isNonEmptyString(request.resource.data.namaHelper);
-    }
-
     // Master Data Tugas Helper (namaTugas, bayaran, catatan)
     match /master_tugas_helper/{tugasId} {
-      allow read, delete: if isActiveUser();
+      allow read: if isActiveUser();
+      allow delete: if isActiveUser() && !isHelper();
       allow create, update: if isActiveUser()
+        && !isHelper()
         && isNonEmptyString(request.resource.data.namaTugas)
         && request.resource.data.bayaran is number
         && request.resource.data.bayaran >= 0;
@@ -347,6 +360,11 @@ service cloud.firestore {
       allow update: if isSuperAdmin();
       allow delete: if isSuperAdmin()
         || (isActiveUser() && resource.data.recordedByUid == request.auth.uid);
+    }
+
+    // Koleksi Notepad Pesanan (semua akun aktif dapat membaca, membuat, mengubah, dan menghapus)
+    match /notepads/{notepadId} {
+      allow read, create, update, delete: if isActiveUser();
     }
 
     // Blokir seluruh akses ke koleksi lain secara default

@@ -561,7 +561,6 @@ var COLLECTION_LABELS = {
   master_expedisi: 'Master Expedisi',
   master_asal_pesanan: 'Master Asal Pesanan',
   master_group_sablon: 'Master Group Sablon',
-  master_helper: 'Master Helper',
   master_tugas_helper: 'Master Tugas Helper'
 };
 
@@ -650,12 +649,6 @@ export default {
       }
     },
     groupSablonList: {
-      type: Array,
-      default: function () {
-        return [];
-      }
-    },
-    helperList: {
       type: Array,
       default: function () {
         return [];
@@ -1058,7 +1051,6 @@ export default {
             asalPesananList: this.asalPesananList,
             statusShopeeList: this.statusShopeeList,
             groupSablonList: this.groupSablonList,
-            helperList: this.helperList,
             tugasHelperList: this.tugasHelperList,
             pesananList: this.pesananList,
             sablonList: this.sablonList

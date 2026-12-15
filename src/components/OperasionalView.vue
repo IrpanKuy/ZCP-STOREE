@@ -335,12 +335,15 @@
 
         <select
           v-model="sortOrder"
-          class="filter-select"
-          aria-label="Urutkan pesanan"
+          class="filter-select shopee-sort-select"
+          aria-label="Urutkan pesanan ala Shopee"
           @change="onFilterChange"
         >
-          <option value="newest">Urutkan: Terbaru</option>
-          <option value="oldest">Urutkan: Terlama</option>
+          <option value="ready_asc">Urutkan: Tanggal Pesanan Siap Dikirim (Terlama ke Terbaru)</option>
+          <option value="ready_desc">Urutkan: Tanggal Pesanan Siap Dikirim (Terbaru ke Terlama)</option>
+          <option value="ship_by_asc">Urutkan: Batas Pengiriman (Terlama ke Terbaru)</option>
+          <option value="ship_by_desc">Urutkan: Batas Pengiriman (Terbaru ke Terlama)</option>
+          <option value="created_desc">Urutkan: Tanggal Pesanan Dibuat (Terbaru ke Terlama)</option>
         </select>
       </div>
     </div>
@@ -1326,7 +1329,7 @@ export default {
       asalFilter: '',
       produkFilter: '',
       statusShopeeFilter: '',
-      sortOrder: 'newest',
+      sortOrder: 'created_desc',
       searchDebounceTimer: null,
       currentPage: 1,
       localPageSize: this.defaultPageSize,
@@ -1409,7 +1412,7 @@ export default {
           this.kategoriFilter ||
           this.produkFilter ||
           this.statusShopeeFilter ||
-          (this.sortOrder && this.sortOrder !== 'newest')
+          (this.sortOrder && this.sortOrder !== 'created_desc')
       );
     },
     /**
@@ -1570,30 +1573,39 @@ export default {
       });
     },
     /**
-     * Pesanan aktif diurutkan paling atas berdasarkan deadline terdekat/lewat deadline,
-     * diikuti pesanan belum dijadwalkan sesuai sortOrder.
+     * Pesanan aktif memprioritaskan status dikirim/selesai Shopee di paling atas,
+     * filter prioritas mengurutkan berdasarkan deadline terdekat, lalu mengikuti sortOrder ala Shopee.
      */
     activeOrderedList: function () {
       var self = this;
       var active = this.visibleServerOrders.filter(function (o) {
         return !o.statusSelesai;
       });
-      var sortDir = this.sortOrder === 'oldest' ? 1 : -1;
+      var prioritizeDeadline =
+        this.deadlineFilter === 'priority' ||
+        this.deadlineFilter === 'overdue' ||
+        this.deadlineFilter === 'soon';
+      var sortKey = this.sortOrder || 'created_desc';
       return active.slice().sort(function (a, b) {
         var shipA = self.isShopeeShippedOrClosed(a);
         var shipB = self.isShopeeShippedOrClosed(b);
         if (shipA !== shipB) return shipA ? -1 : 1;
-        var daysA = ZcpPesananService.getDaysUntilDeadline(a.tanggalDeadline);
-        var daysB = ZcpPesananService.getDaysUntilDeadline(b.tanggalDeadline);
-        var hasA = daysA !== null;
-        var hasB = daysB !== null;
-        if (hasA && hasB && daysA !== daysB) {
-          return daysA - daysB;
+        if (prioritizeDeadline) {
+          var daysA = ZcpPesananService.getDaysUntilDeadline(a.tanggalDeadline);
+          var daysB = ZcpPesananService.getDaysUntilDeadline(b.tanggalDeadline);
+          var hasA = daysA !== null;
+          var hasB = daysB !== null;
+          if (hasA && hasB && daysA !== daysB) {
+            return daysA - daysB;
+          }
+          if (hasA !== hasB) {
+            return hasA ? -1 : 1;
+          }
         }
-        if (hasA !== hasB) {
-          return hasA ? -1 : 1;
+        if (ZcpPesananService && ZcpPesananService.compareOrdersBySortOrder) {
+          return ZcpPesananService.compareOrdersBySortOrder(a, b, sortKey);
         }
-        return (getOrderTimestampMs(a) - getOrderTimestampMs(b)) * sortDir;
+        return getOrderTimestampMs(b) - getOrderTimestampMs(a);
       });
     },
     doneOrderedList: function () {
@@ -1601,8 +1613,8 @@ export default {
       var done = this.visibleServerOrders.filter(function (o) {
         return Boolean(o.statusSelesai);
       });
-      return ZcpPesananService && ZcpPesananService.sortOrdersByCreatedAt
-        ? ZcpPesananService.sortOrdersByCreatedAt(done, this.sortOrder)
+      return ZcpPesananService && ZcpPesananService.sortOrdersByShopeeSort
+        ? ZcpPesananService.sortOrdersByShopeeSort(done, this.sortOrder || 'created_desc')
         : done;
     },
     isKaryawan: function () {
@@ -1722,7 +1734,7 @@ export default {
         produk: this.produkFilter || '',
         statusShopee: this.statusShopeeFilter || '',
         deadlineFilter: mappedDeadlineFilter,
-        sortOrder: this.sortOrder || 'newest'
+        sortOrder: this.sortOrder || 'created_desc'
       };
     },
     emitQueryOrders: function () {
@@ -1800,7 +1812,7 @@ export default {
       this.kategoriFilter = '';
       this.produkFilter = '';
       this.statusShopeeFilter = '';
-      this.sortOrder = 'newest';
+      this.sortOrder = 'created_desc';
       this.emitQueryOrders();
     },
     findMatchedMasterProduk: function (item) {

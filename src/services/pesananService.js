@@ -933,6 +933,7 @@ function mapPesananDoc(doc) {
     shopeeOrderSn: data.shopeeOrderSn || '',
     shopeeOrderStatus: data.shopeeOrderStatus || '',
     shopeeCreateTime: Number(data.shopeeCreateTime) || 0,
+    shopeePayTime: Number(data.shopeePayTime) || 0,
     shopeeUpdateTime: Number(data.shopeeUpdateTime) || 0,
     shopeeShipByDate: Number(data.shopeeShipByDate) || 0,
     shopeeBuyerUsername: data.shopeeBuyerUsername || '',
@@ -975,6 +976,82 @@ function sortOrdersByCreatedAt(list, direction) {
 
 function sortOrdersNewestFirst(list) {
   return sortOrdersByCreatedAt(list, 'newest');
+}
+
+function normalizeOrderSortKey(val) {
+  var key = String(val || '').trim();
+  if (
+    key === 'ready_asc' ||
+    key === 'ready_desc' ||
+    key === 'ship_by_asc' ||
+    key === 'ship_by_desc' ||
+    key === 'created_desc'
+  ) {
+    return key;
+  }
+  if (key === 'oldest') return 'ready_asc';
+  return 'created_desc';
+}
+
+function getOrderCreatedAtMs(order) {
+  if (!order || typeof order !== 'object') return 0;
+  var scTime = Number(order.shopeeCreateTime);
+  if (isFinite(scTime) && scTime > 0) return scTime * 1000;
+  return getTimestampMs(order.createdAt);
+}
+
+function getOrderReadyToShipMs(order) {
+  if (!order || typeof order !== 'object') return 0;
+  var payTime = Number(order.shopeePayTime);
+  if (isFinite(payTime) && payTime > 0) return payTime * 1000;
+  return getOrderCreatedAtMs(order);
+}
+
+function getOrderShipByMs(order) {
+  if (!order || typeof order !== 'object') return 0;
+  var shipBy = Number(order.shopeeShipByDate);
+  if (isFinite(shipBy) && shipBy > 0) return shipBy * 1000;
+  var dl = String(order.tanggalDeadline || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dl)) {
+    var parsed = Date.parse(dl + 'T23:59:59+07:00');
+    if (!isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+function compareOrdersBySortOrder(a, b, sortOrder) {
+  var key = normalizeOrderSortKey(sortOrder);
+  var oa = a || {};
+  var ob = b || {};
+  if (key === 'ready_asc' || key === 'ready_desc') {
+    var rDiff = getOrderReadyToShipMs(oa) - getOrderReadyToShipMs(ob);
+    if (rDiff !== 0) return key === 'ready_asc' ? rDiff : -rDiff;
+    var rcDiff = getOrderCreatedAtMs(oa) - getOrderCreatedAtMs(ob);
+    if (rcDiff !== 0) return key === 'ready_asc' ? rcDiff : -rcDiff;
+  } else if (key === 'ship_by_asc' || key === 'ship_by_desc') {
+    var sa = getOrderShipByMs(oa);
+    var sb = getOrderShipByMs(ob);
+    var hasSa = sa > 0;
+    var hasSb = sb > 0;
+    if (hasSa !== hasSb) return hasSa ? -1 : 1;
+    if (hasSa && hasSb && sa !== sb) {
+      return key === 'ship_by_asc' ? sa - sb : sb - sa;
+    }
+    var scDiff = getOrderCreatedAtMs(oa) - getOrderCreatedAtMs(ob);
+    if (scDiff !== 0) return key === 'ship_by_asc' ? scDiff : -scDiff;
+  } else {
+    var cDiff = getOrderCreatedAtMs(ob) - getOrderCreatedAtMs(oa);
+    if (cDiff !== 0) return cDiff;
+  }
+  var idA = String(oa.id || '');
+  var idB = String(ob.id || '');
+  return idA < idB ? -1 : idA > idB ? 1 : 0;
+}
+
+function sortOrdersByShopeeSort(list, sortOrder) {
+  return (Array.isArray(list) ? list : []).slice().sort(function (a, b) {
+    return compareOrdersBySortOrder(a, b, sortOrder);
+  });
 }
 
 function buildOrderSearchHaystack(order) {
@@ -1212,6 +1289,9 @@ export const ZcpPesananService = {
   getTimestampMs: getTimestampMs,
   sortOrdersByCreatedAt: sortOrdersByCreatedAt,
   sortOrdersNewestFirst: sortOrdersNewestFirst,
+  normalizeOrderSortKey: normalizeOrderSortKey,
+  compareOrdersBySortOrder: compareOrdersBySortOrder,
+  sortOrdersByShopeeSort: sortOrdersByShopeeSort,
   getDaysUntilDeadline: getDaysUntilDeadline,
   getDeadlineStatus: getDeadlineStatus,
   normalizeKontribusiList: normalizeKontribusiList,
@@ -1257,8 +1337,9 @@ export const ZcpPesananService = {
     var statusShopee = String(fIn.statusShopee || '').trim();
     var deadlineFilter = String(fIn.deadlineFilter || 'all').trim();
     var prioritizeDeadline = Boolean(fIn.prioritizeDeadline);
-    var sortOrder = fIn.sortOrder === 'newest' ? 'newest' : 'oldest';
-    var orderDir = sortOrder === 'newest' ? 'desc' : 'asc';
+    var prioritizeShippedOnTop = Boolean(fIn.prioritizeShippedOnTop);
+    var sortOrder = normalizeOrderSortKey(fIn.sortOrder || 'created_desc');
+    var orderDir = sortOrder === 'ready_asc' ? 'asc' : 'desc';
 
     var normFilters = {
       rawSearch: rawSearch,
@@ -1314,8 +1395,14 @@ export const ZcpPesananService = {
         deadlineFilter !== 'done'
     );
 
-    var needsPostFilter = Boolean(
+    var useCustomMemorySort = Boolean(
       useDeadlinePrioritySort ||
+        prioritizeShippedOnTop ||
+        sortOrder !== 'created_desc'
+    );
+
+    var needsPostFilter = Boolean(
+      useCustomMemorySort ||
         (rawSearch && (searchTokensQuery.length > 1 || !primarySearchToken)) ||
         (produk && (!arrayContainsClause || arrayContainsClause[0] !== 'produkNames')) ||
         (kategori && (!arrayContainsClause || arrayContainsClause[0] !== 'kategoriNames')) ||
@@ -1324,20 +1411,20 @@ export const ZcpPesananService = {
     );
 
     // STRICT cursor pagination: standard & equality queries read AT MOST pageSize + 1 docs!
-    // Khusus Operasional deadline priority / filter deadline, muat hingga 300 dokumen aktif agar pesanan prioritas terdekat tidak tertinggal di halaman belakang.
-    var primaryFetchLimit = useDeadlinePrioritySort
+    // Saat sort khusus Shopee / Operasional aktif, muat hingga 300 dokumen agar urutan & halaman akurat.
+    var primaryFetchLimit = useCustomMemorySort
       ? 300
       : needsPostFilter
         ? Math.min(Math.max(pageSize * 4, 40), 80)
         : pageSize + 1;
-    var fallbackCap = useDeadlinePrioritySort ? 300 : Math.min(Math.max(pageSize * 5, 50), 100);
+    var fallbackCap = useCustomMemorySort ? 300 : Math.min(Math.max(pageSize * 5, 50), 100);
 
     var primaryRes = await runServerQueryWithOrderFallback(
       db,
       primaryClauses,
       orderDir,
       primaryFetchLimit,
-      useDeadlinePrioritySort ? null : startAfterDoc,
+      useCustomMemorySort ? null : startAfterDoc,
       fallbackCap
     );
 
@@ -1376,34 +1463,33 @@ export const ZcpPesananService = {
         : 'server_indexed_legacy_bounded';
     }
 
-    if (useDeadlinePrioritySort) {
-      var prioSortDir = sortOrder === 'oldest' ? 1 : -1;
+    if (useCustomMemorySort) {
       finalMatched = finalMatched.slice().sort(function (a, b) {
         var oa = a.data || {};
         var ob = b.data || {};
-        var doneA = Boolean(oa.statusSelesai);
-        var doneB = Boolean(ob.statusSelesai);
-        if (doneA !== doneB) return doneA ? 1 : -1;
-        if (!doneA) {
-          var shipA = isShopeeOrderShippedOrClosed(oa);
-          var shipB = isShopeeOrderShippedOrClosed(ob);
-          if (shipA !== shipB) return shipA ? -1 : 1;
-          var daysA = getDaysUntilDeadline(oa.tanggalDeadline);
-          var daysB = getDaysUntilDeadline(ob.tanggalDeadline);
-          var hasA = daysA !== null;
-          var hasB = daysB !== null;
-          if (hasA && hasB && daysA !== daysB) {
-            return daysA - daysB;
-          }
-          if (hasA !== hasB) {
-            return hasA ? -1 : 1;
+        if (useDeadlinePrioritySort || prioritizeShippedOnTop) {
+          var doneA = Boolean(oa.statusSelesai);
+          var doneB = Boolean(ob.statusSelesai);
+          if (doneA !== doneB) return doneA ? 1 : -1;
+          if (!doneA) {
+            var shipA = isShopeeOrderShippedOrClosed(oa);
+            var shipB = isShopeeOrderShippedOrClosed(ob);
+            if (shipA !== shipB) return shipA ? -1 : 1;
+            if (useDeadlinePrioritySort) {
+              var daysA = getDaysUntilDeadline(oa.tanggalDeadline);
+              var daysB = getDaysUntilDeadline(ob.tanggalDeadline);
+              var hasA = daysA !== null;
+              var hasB = daysB !== null;
+              if (hasA && hasB && daysA !== daysB) {
+                return daysA - daysB;
+              }
+              if (hasA !== hasB) {
+                return hasA ? -1 : 1;
+              }
+            }
           }
         }
-        var diff = getTimestampMs(oa.createdAt) - getTimestampMs(ob.createdAt);
-        if (diff !== 0) return diff * prioSortDir;
-        var idA = String(oa.id || '');
-        var idB = String(ob.id || '');
-        return idA < idB ? -1 : idA > idB ? 1 : 0;
+        return compareOrdersBySortOrder(oa, ob, sortOrder);
       });
       if (startAfterDoc) {
         finalMatched = slicePesananEntriesAfterCursor(finalMatched, startAfterDoc);
@@ -2117,6 +2203,7 @@ export const ZcpPesananService = {
       shopeeOrderSn: shopeeOrderSn,
       shopeeOrderStatus: String(payload.shopeeOrderStatus || '').trim(),
       shopeeCreateTime: Number(payload.shopeeCreateTime) || 0,
+      shopeePayTime: Number(payload.shopeePayTime) || 0,
       shopeeUpdateTime: Number(payload.shopeeUpdateTime) || 0,
       shopeeShipByDate: Number(payload.shopeeShipByDate) || 0,
       shopeeBuyerUsername: shopeeBuyerUsername,

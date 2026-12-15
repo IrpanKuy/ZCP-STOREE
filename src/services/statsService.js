@@ -264,7 +264,6 @@ export const ZcpStatsService = {
       runAggregation('master_asal_pesanan', null, null),
       runAggregation('master_status_shopee', null, null),
       runAggregation('master_group_sablon', null, null),
-      runAggregation('master_helper', null, null),
       runAggregation('master_tugas_helper', null, null)
     ]);
     return {
@@ -274,8 +273,7 @@ export const ZcpStatsService = {
       asalPesananCount: results[3] && typeof results[3].count === 'number' ? results[3].count : null,
       statusShopeeCount: results[4] && typeof results[4].count === 'number' ? results[4].count : null,
       groupSablonCount: results[5] && typeof results[5].count === 'number' ? results[5].count : null,
-      helperCount: results[6] && typeof results[6].count === 'number' ? results[6].count : null,
-      tugasHelperCount: results[7] && typeof results[7].count === 'number' ? results[7].count : null
+      tugasHelperCount: results[6] && typeof results[6].count === 'number' ? results[6].count : null
     };
   },
 
@@ -353,7 +351,6 @@ export const ZcpStatsService = {
       asalPesananCount: 0,
       statusShopeeCount: 0,
       groupSablonCount: 0,
-      helperCount: 0,
       tugasHelperCount: 0,
       usersCount: results[3] && typeof results[3].count === 'number' ? results[3].count : 0,
       boronganBadgeCount: results[4] && typeof results[4].count === 'number' ? results[4].count : 0

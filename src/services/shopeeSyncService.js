@@ -665,6 +665,12 @@ async function runClientFallbackSync(options) {
     if (Number(latOrd.buyer_user_id) > 0 && !exOrd.shopeeBuyerUserId) {
       patch.shopeeBuyerUserId = Number(latOrd.buyer_user_id);
     }
+    if (Number(latOrd.pay_time) > 0 && !exOrd.shopeePayTime) {
+      patch.shopeePayTime = Number(latOrd.pay_time);
+    }
+    if (Number(latOrd.ship_by_date) > 0 && Number(exOrd.shopeeShipByDate || 0) !== Number(latOrd.ship_by_date)) {
+      patch.shopeeShipByDate = Number(latOrd.ship_by_date);
+    }
     if (!exOrd.deadlineManualOverride) {
       var updDays = ZcpPesananService.resolveOrderDeadlineDays
         ? ZcpPesananService.resolveOrderDeadlineDays(exOrd, masterCache.kategoriList, 7)
@@ -857,6 +863,7 @@ async function runClientFallbackSync(options) {
       shopeeOrderSn: sn,
       shopeeOrderStatus: orderStatus,
       shopeeCreateTime: Number(order.create_time) || nowSec,
+      shopeePayTime: Number(order.pay_time) || 0,
       shopeeUpdateTime: Number(order.update_time) || nowSec,
       shopeeShipByDate: Number(order.ship_by_date) || 0,
       shopeeBuyerUsername: String(order.buyer_username || ''),

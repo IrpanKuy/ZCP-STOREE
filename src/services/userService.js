@@ -156,12 +156,17 @@ export const ZcpUserService = {
     var nama = (payload.nama || '').trim();
     var email = (payload.email || '').trim().toLowerCase();
     var password = String(payload.password || '');
-    var role = payload.role === 'admin' ? 'admin' : 'karyawan';
+    var role =
+      payload.role === 'admin'
+        ? 'admin'
+        : payload.role === 'helper'
+          ? 'helper'
+          : 'karyawan';
     var tipeGaji = normalizeTipeGaji(payload.tipeGaji);
-    var boronganPerSisi = normalizeMoney(payload.boronganPerSisi);
-    var tarifPerJam = normalizeMoney(payload.tarifPerJam);
+    var boronganPerSisi = role === 'helper' ? 0 : normalizeMoney(payload.boronganPerSisi);
+    var tarifPerJam = role === 'helper' ? 0 : normalizeMoney(payload.tarifPerJam);
     var tipeGajiPokok = normalizeTipeGajiPokok(payload.tipeGajiPokok);
-    var gajiPokok = normalizeMoney(payload.gajiPokok);
+    var gajiPokok = role === 'helper' ? 0 : normalizeMoney(payload.gajiPokok);
 
     if (!nama) throw new Error('Nama lengkap wajib diisi.');
     if (!email) throw new Error('Email wajib diisi.');
@@ -210,25 +215,32 @@ export const ZcpUserService = {
     }
 
     if (ZcpActivityLogService) {
-      var rateDesc =
-        tipeGaji === 'perjam'
-          ? 'Perjam: Rp ' + tarifPerJam.toLocaleString('id-ID') + '/jam'
-          : 'Borongan: Rp ' + boronganPerSisi.toLocaleString('id-ID') + '/sisi';
+      var detailText =
+        role === 'helper'
+          ? 'Membuat akun helper (' + email + '), bayaran berdasarkan Master Tugas Helper'
+          : (function () {
+              var rateDesc =
+                tipeGaji === 'perjam'
+                  ? 'Perjam: Rp ' + tarifPerJam.toLocaleString('id-ID') + '/jam'
+                  : 'Borongan: Rp ' + boronganPerSisi.toLocaleString('id-ID') + '/sisi';
+              return (
+                'Membuat akun ' +
+                role +
+                ' (' +
+                email +
+                '), ' +
+                rateDesc +
+                ', Pokok ' +
+                tipeGajiPokok +
+                ': Rp ' +
+                gajiPokok.toLocaleString('id-ID')
+              );
+            })();
       await ZcpActivityLogService.logActivity({
         action: 'CREATE',
         module: 'Akun Karyawan',
         targetName: nama,
-        details:
-          'Membuat akun ' +
-          role +
-          ' (' +
-          email +
-          '), ' +
-          rateDesc +
-          ', Pokok ' +
-          tipeGajiPokok +
-          ': Rp ' +
-          gajiPokok.toLocaleString('id-ID')
+        details: detailText
       });
     }
 
@@ -257,7 +269,9 @@ export const ZcpUserService = {
         ? 'superadmin'
         : payload.role === 'admin'
           ? 'admin'
-          : 'karyawan';
+          : payload.role === 'helper'
+            ? 'helper'
+            : 'karyawan';
     var active = payload.active !== false;
 
     var updateData = {

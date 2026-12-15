@@ -873,7 +873,7 @@
   <gaji-helper-tab
     v-else-if="activeTab === 'helper'"
     :user="user"
-    :helper-list="helperList"
+    :users-list="usersList"
     :tugas-helper-list="tugasHelperList"
     :helper-task-logs="helperTaskLogs"
     :active-time-range="activeTimeRange"
@@ -1453,12 +1453,6 @@ export default {
       }
     },
     jamKerjaList: {
-      type: Array,
-      default: function () {
-        return [];
-      }
-    },
-    helperList: {
       type: Array,
       default: function () {
         return [];

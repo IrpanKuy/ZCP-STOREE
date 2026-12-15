@@ -113,6 +113,7 @@ export default {
     roleLabel: function () {
       if (this.userRole === 'superadmin') return 'Superadmin';
       if (this.userRole === 'admin') return 'Admin';
+      if (this.userRole === 'helper') return 'Helper';
       return 'Karyawan';
     },
     showAiProgress: function () {

@@ -152,19 +152,6 @@
     <button
       type="button"
       role="tab"
-      :aria-selected="activeTab === 'helper'"
-      class="tab-btn"
-      :class="{ active: activeTab === 'helper' }"
-      @click="activeTab = 'helper'"
-    >
-      <span class="material-symbols-rounded" style="font-size: 19px;">support_agent</span>
-      <span>Master Helper</span>
-      <span class="tab-count">{{ helperTotalCount }}</span>
-    </button>
-
-    <button
-      type="button"
-      role="tab"
       :aria-selected="activeTab === 'tugas-helper'"
       class="tab-btn"
       :class="{ active: activeTab === 'tugas-helper' }"
@@ -249,16 +236,6 @@
     @changed="$emit('refresh-group-sablon')"
   ></master-group-sablon-panel>
 
-  <master-helper-panel
-    v-else-if="activeTab === 'helper'"
-    :helper-list="helperList"
-    :loading="loadingHelper"
-    :default-page-size="defaultPageSize"
-    @notify="$emit('notify', $event)"
-    @request-confirm="$emit('request-confirm', $event)"
-    @changed="$emit('refresh-helper')"
-  ></master-helper-panel>
-
   <master-tugas-helper-panel
     v-else
     :tugas-helper-list="tugasHelperList"
@@ -278,7 +255,6 @@ import MasterExpedisiPanel from './MasterExpedisiPanel.vue';
 import MasterAsalPesananPanel from './MasterAsalPesananPanel.vue';
 import MasterStatusShopeePanel from './MasterStatusShopeePanel.vue';
 import MasterGroupSablonPanel from './MasterGroupSablonPanel.vue';
-import MasterHelperPanel from './MasterHelperPanel.vue';
 import MasterTugasHelperPanel from './MasterTugasHelperPanel.vue';
 import { ZcpMasterService } from '../services/masterService.js';
 
@@ -291,7 +267,6 @@ export default {
     MasterAsalPesananPanel: MasterAsalPesananPanel,
     MasterStatusShopeePanel: MasterStatusShopeePanel,
     MasterGroupSablonPanel: MasterGroupSablonPanel,
-    MasterHelperPanel: MasterHelperPanel,
     MasterTugasHelperPanel: MasterTugasHelperPanel
   },
   props: {
@@ -337,12 +312,6 @@ export default {
         return [];
       }
     },
-    helperList: {
-      type: Array,
-      default: function () {
-        return [];
-      }
-    },
     tugasHelperList: {
       type: Array,
       default: function () {
@@ -368,7 +337,6 @@ export default {
     loadingAsalPesanan: { type: Boolean, default: false },
     loadingStatusShopee: { type: Boolean, default: false },
     loadingGroupSablon: { type: Boolean, default: false },
-    loadingHelper: { type: Boolean, default: false },
     loadingTugasHelper: { type: Boolean, default: false },
     defaultPageSize: {
       type: [Number, String],
@@ -388,7 +356,6 @@ export default {
     'refresh-asal-pesanan',
     'refresh-status-shopee',
     'refresh-group-sablon',
-    'refresh-helper',
     'refresh-tugas-helper',
     'open-create-produk',
     'open-edit-produk',
@@ -449,12 +416,6 @@ export default {
         return this.masterCounts.groupSablonCount;
       }
       return this.groupSablonList.length;
-    },
-    helperTotalCount: function () {
-      if (this.masterCounts && typeof this.masterCounts.helperCount === 'number') {
-        return this.masterCounts.helperCount;
-      }
-      return this.helperList.length;
     },
     tugasHelperTotalCount: function () {
       if (this.masterCounts && typeof this.masterCounts.tugasHelperCount === 'number') {

@@ -24,7 +24,6 @@ var ALLOWED_COLLECTIONS = [
   'master_expedisi',
   'master_asal_pesanan',
   'master_group_sablon',
-  'master_helper',
   'master_tugas_helper'
 ];
 var MASTER_COLLECTIONS = [
@@ -34,7 +33,6 @@ var MASTER_COLLECTIONS = [
   'master_expedisi',
   'master_asal_pesanan',
   'master_group_sablon',
-  'master_helper',
   'master_tugas_helper'
 ];
 
@@ -314,13 +312,6 @@ function compactStoreSnapshot(storeContext) {
       catatan: g.catatan || ''
     };
   });
-  var helper = (ctx.helperList || []).map(function (h) {
-    return {
-      id: h.id,
-      namaHelper: h.namaHelper || '',
-      catatan: h.catatan || ''
-    };
-  });
   var tugasHelper = (ctx.tugasHelperList || []).map(function (t) {
     return {
       id: t.id,
@@ -413,7 +404,6 @@ function compactStoreSnapshot(storeContext) {
     master_expedisi: expedisi,
     master_asal_pesanan: asalPesanan,
     master_group_sablon: groupSablon,
-    master_helper: helper,
     master_tugas_helper: tugasHelper,
     pesanan: pesanan,
     sablon: sablon
@@ -431,7 +421,7 @@ function buildSystemInstruction(storeContext) {
     '  "operations": [\n' +
     '    {\n' +
     '      "type": "CREATE" | "UPDATE" | "DELETE",\n' +
-    '      "collection": "pesanan" | "sablon" | "master_produk" | "master_kategori_produk" | "master_status_shopee" | "master_expedisi" | "master_asal_pesanan" | "master_group_sablon" | "master_helper" | "master_tugas_helper",\n' +
+    '      "collection": "pesanan" | "sablon" | "master_produk" | "master_kategori_produk" | "master_status_shopee" | "master_expedisi" | "master_asal_pesanan" | "master_group_sablon" | "master_tugas_helper",\n' +
     '      "docId": "wajib diisi persis id dari konteks saat UPDATE atau DELETE; kosongkan saat CREATE",\n' +
     '      "label": "Label ringkas item (misal: Pesanan Rompi - Pelanggan Umum 13 pcs)",\n' +
     '      "reason": "Alasan singkat perubahan",\n' +
@@ -455,12 +445,11 @@ function buildSystemInstruction(storeContext) {
     '6. `master_expedisi`: { namaExpedisi }.\n' +
     '7. `master_asal_pesanan`: { namaAsal }.\n' +
     '8. `master_group_sablon`: { namaGroup, pesananIds (array string id dokumen pesanan), catatan }.\n' +
-    '9. `master_helper`: { namaHelper, catatan }.\n' +
-    '10. `master_tugas_helper`: { namaTugas, bayaran (integer >=0), catatan }.\n' +
-    '11. Untuk `UPDATE` dan `DELETE`: DILARANG mengarang `docId`. Gunakan `id` persis dari data konteks di bawah. Jika record yang dimaksud user ambigu atau tidak ditemukan, set `"operations": []` dan jelaskan di `"reply"`.\n' +
+    '9. `master_tugas_helper`: { namaTugas, bayaran (integer >=0), catatan }.\n' +
+    '10. Untuk `UPDATE` dan `DELETE`: DILARANG mengarang `docId`. Gunakan `id` persis dari data konteks di bawah. Jika record yang dimaksud user ambigu atau tidak ditemukan, set `"operations": []` dan jelaskan di `"reply"`.\n' +
     '   - PENTING: Saat menghapus data `master_produk` (atau master lainnya), DILARANG ikut membuat operasi `DELETE` pada koleksi `pesanan` yang terhubung dengan produk tersebut kecuali user secara eksplisit meminta menghapus pesanannya.\n' +
-    '12. Jika user hanya bertanya / meminta ringkasan / membaca isi file tanpa perintah mengubah data, set `"operations": []`.\n' +
-    '13. Untuk BULK CRUD (mis. mengimpor daftar pesanan dari PDF/foto, membuat banyak pesanan, menandai selesai banyak pesanan, atau menghapus banyak item sekaligus), masukkan seluruh operasinya ke array `"operations"` agar user dapat mengonfirmasi semuanya dalam satu modal.\n\n' +
+    '11. Jika user hanya bertanya / meminta ringkasan / membaca isi file tanpa perintah mengubah data, set `"operations": []`.\n' +
+    '12. Untuk BULK CRUD (mis. mengimpor daftar pesanan dari PDF/foto, membuat banyak pesanan, menandai selesai banyak pesanan, atau menghapus banyak item sekaligus), masukkan seluruh operasinya ke array `"operations"` agar user dapat mengonfirmasi semuanya dalam satu modal.\n\n' +
     'KONTEKS DATA SAAT INI (JSON):\n' +
     JSON.stringify(snapshot)
   );
@@ -698,7 +687,6 @@ function findExistingDoc(collection, docId, storeContext) {
     master_expedisi: ctx.expedisiList || [],
     master_asal_pesanan: ctx.asalPesananList || [],
     master_group_sablon: ctx.groupSablonList || [],
-    master_helper: ctx.helperList || [],
     master_tugas_helper: ctx.tugasHelperList || []
   };
   var list = map[collection] || [];
@@ -2090,20 +2078,6 @@ function buildMasterGroupSablonPayload(rawData, existingDoc) {
   };
 }
 
-function buildMasterHelperPayload(rawData, existingDoc) {
-  var data = rawData && typeof rawData === 'object' ? rawData : {};
-  return {
-    namaHelper:
-      String(data.namaHelper || data.nama || '').trim() ||
-      (existingDoc && existingDoc.namaHelper) ||
-      'Helper Baru',
-    catatan:
-      data.catatan !== undefined
-        ? String(data.catatan || '').trim()
-        : (existingDoc && existingDoc.catatan) || ''
-  };
-}
-
 function buildMasterTugasHelperPayload(rawData, existingDoc) {
   var data = rawData && typeof rawData === 'object' ? rawData : {};
   var rawBayaran =
@@ -2197,8 +2171,6 @@ function prepareOperations(rawOps, storeContext) {
           payload = buildMasterAsalPayload(op.data);
         } else if (collection === 'master_group_sablon') {
           payload = buildMasterGroupSablonPayload(op.data, existingDoc);
-        } else if (collection === 'master_helper') {
-          payload = buildMasterHelperPayload(op.data, existingDoc);
         } else if (collection === 'master_tugas_helper') {
           payload = buildMasterTugasHelperPayload(op.data, existingDoc);
         }

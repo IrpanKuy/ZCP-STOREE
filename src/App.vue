@@ -30,7 +30,6 @@
     :expedisi-count="sidebarCounts.expedisiCount"
     :asal-pesanan-count="sidebarCounts.asalPesananCount"
     :status-shopee-count="sidebarCounts.statusShopeeCount"
-    :helper-count="sidebarCounts.helperCount"
     :tugas-helper-count="sidebarCounts.tugasHelperCount"
     :borongan-badge-count="sidebarCounts.boronganBadgeCount"
     :users-count="sidebarCounts.usersCount"
@@ -95,8 +94,20 @@
         </div>
       </div>
 
+      <helper-portal-view
+        v-if="user && user.role === 'helper'"
+        :user="user"
+        :tugas-helper-list="tugasHelperList"
+        :helper-task-logs="helperTaskLogs"
+        :loading="loadingHelperTasks"
+        :loading-tugas="loadingTugasHelper"
+        :default-page-size="defaultPageSize"
+        @notify="addToast"
+        @request-confirm="openConfirm"
+      ></helper-portal-view>
+
       <dashboard-view
-        v-if="currentPage === 'dashboard'"
+        v-else-if="currentPage === 'dashboard'"
         :pesanan-list="pesananList"
         :urgent-orders="dashboardUrgentOrders"
         :produk-list="produkList"
@@ -228,7 +239,6 @@
         :loading-requests="loadingBoronganRequests"
         :absensi-list="absensiList"
         :jam-kerja-list="jamKerjaList"
-        :helper-list="helperList"
         :tugas-helper-list="tugasHelperList"
         :helper-task-logs="helperTaskLogs"
         :loading-absensi="loadingAbsensi"
@@ -268,7 +278,6 @@
         :status-shopee-list="statusShopeeList"
         :group-sablon-list="groupSablonList"
         :pesanan-list="pesananList"
-        :helper-list="helperList"
         :tugas-helper-list="tugasHelperList"
         :loading-produk="loadingProduk"
         :loading-kategori-produk="loadingKategoriProduk"
@@ -276,7 +285,6 @@
         :loading-asal-pesanan="loadingAsalPesanan"
         :loading-status-shopee="loadingStatusShopee"
         :loading-group-sablon="loadingGroupSablon"
-        :loading-helper="loadingHelper"
         :loading-tugas-helper="loadingTugasHelper"
         :default-page-size="defaultPageSize"
         :user-role="user.role"
@@ -293,7 +301,6 @@
         @refresh-asal-pesanan="loadMasterAsalPesanan"
         @refresh-status-shopee="loadMasterStatusShopee"
         @refresh-group-sablon="loadMasterGroupSablon"
-        @refresh-helper="loadMasterHelper"
         @refresh-tugas-helper="loadMasterTugasHelper"
         @open-create-produk="openCreateProdukPage"
         @open-edit-produk="openEditProdukPage"
@@ -397,7 +404,6 @@
   :asal-pesanan-list="asalPesananList"
   :status-shopee-list="statusShopeeList"
   :group-sablon-list="groupSablonList"
-  :helper-list="helperList"
   :tugas-helper-list="tugasHelperList"
   :pesanan-list="pesananList"
   :sablon-list="sablonList"
@@ -408,7 +414,7 @@
 ></ai-chatbot>
 
 <sablon-save-toast-stack
-  v-if="user"
+  v-if="user && user.role !== 'helper'"
   :jobs="sablonSaveJobs"
   @dismiss="dismissSablonSaveJob"
 ></sablon-save-toast-stack>
@@ -424,6 +430,7 @@ import OperasionalView from './components/OperasionalView.vue';
 import SablonView from './components/SablonView.vue';
 import SablonFormView from './components/SablonFormView.vue';
 import BoronganView from './components/BoronganView.vue';
+import HelperPortalView from './components/HelperPortalView.vue';
 import AbsensiView from './components/AbsensiView.vue';
 import MasterDataView from './components/MasterDataView.vue';
 import MasterProdukFormView from './components/MasterProdukFormView.vue';
@@ -468,7 +475,8 @@ var VALID_PAGES = [
   'profit-shopee',
   'akun-karyawan',
   'log-aktivitas',
-  'pengaturan'
+  'pengaturan',
+  'helper-portal'
 ];
 
 function parseHashPage() {
@@ -512,7 +520,8 @@ var PAGE_TITLES = {
   'profit-shopee': { title: 'Profit Shopee', breadcrumb: 'Profit Shopee' },
   'akun-karyawan': { title: 'Akun Karyawan', breadcrumb: 'Akun Karyawan' },
   'log-aktivitas': { title: 'Log Aktivitas', breadcrumb: 'Log Aktivitas' },
-  pengaturan: { title: 'Pengaturan', breadcrumb: 'Pengaturan' }
+  pengaturan: { title: 'Pengaturan', breadcrumb: 'Pengaturan' },
+  'helper-portal': { title: 'Tugas Helper', breadcrumb: 'Tugas Helper' }
 };
 
 function detectInitialTheme() {
@@ -540,6 +549,7 @@ export default {
     SablonView: SablonView,
     SablonFormView: SablonFormView,
     BoronganView: BoronganView,
+    HelperPortalView: HelperPortalView,
     AbsensiView: AbsensiView,
     MasterDataView: MasterDataView,
     MasterProdukFormView: MasterProdukFormView,
@@ -603,7 +613,6 @@ export default {
       asalPesananList: [],
       statusShopeeList: [],
       groupSablonList: [],
-      helperList: [],
       tugasHelperList: [],
       pesananList: [],
       dashboardUrgentOrders: [],
@@ -625,7 +634,6 @@ export default {
       loadingAsalPesanan: false,
       loadingStatusShopee: false,
       loadingGroupSablon: false,
-      loadingHelper: false,
       loadingTugasHelper: false,
       loadingPesanan: false,
       loadingSablon: false,
@@ -668,7 +676,6 @@ export default {
         asalPesananCount: null,
         statusShopeeCount: null,
         groupSablonCount: null,
-        helperCount: null,
         tugasHelperCount: null
       },
       sablonLimit: 10,
@@ -682,7 +689,6 @@ export default {
         expedisiCount: 0,
         asalPesananCount: 0,
         statusShopeeCount: 0,
-        helperCount: 0,
         tugasHelperCount: 0,
         usersCount: 0,
         boronganBadgeCount: 0
@@ -694,7 +700,6 @@ export default {
         asalPesanan: 0,
         statusShopee: 0,
         groupSablon: 0,
-        helper: 0,
         tugasHelper: 0,
         users: 0,
         sidebarCounts: 0
@@ -886,8 +891,20 @@ export default {
       }
     },
     navigatePage: function (pageKey, opts) {
+      if (this.user && this.user.role === 'helper') {
+        this.currentPage = 'helper-portal';
+        if (!opts || !opts.skipHashSync) {
+          syncHashUrl('helper-portal');
+        }
+        this.loadPageData('helper-portal');
+        return;
+      }
+
       var normalizedKey = pageKey === 'borongan' ? 'gaji' : pageKey;
       var targetPage = VALID_PAGES.indexOf(normalizedKey) !== -1 ? normalizedKey : 'dashboard';
+      if (targetPage === 'helper-portal') {
+        targetPage = 'dashboard';
+      }
       if (
         SUPERADMIN_ONLY_PAGES.indexOf(targetPage) !== -1 &&
         (!this.user || this.user.role !== 'superadmin')
@@ -981,7 +998,6 @@ export default {
         this.loadMasterAsalPesanan(true);
         this.loadMasterStatusShopee(true);
         this.loadMasterGroupSablon(true);
-        this.loadMasterHelper(true);
         this.loadMasterTugasHelper(true);
       }
       this.refreshSidebarCounts(true);
@@ -1186,14 +1202,21 @@ export default {
             }
 
             var initialPage = parseHashPage();
-            if (
-              profile.role !== 'superadmin' &&
-              SUPERADMIN_ONLY_PAGES.indexOf(initialPage) !== -1
-            ) {
-              initialPage = 'dashboard';
-            }
-            if (profile.role === 'karyawan' && initialPage === 'sablon-form') {
-              initialPage = 'sablon';
+            if (profile.role === 'helper') {
+              initialPage = 'helper-portal';
+            } else {
+              if (initialPage === 'helper-portal') {
+                initialPage = 'dashboard';
+              }
+              if (
+                profile.role !== 'superadmin' &&
+                SUPERADMIN_ONLY_PAGES.indexOf(initialPage) !== -1
+              ) {
+                initialPage = 'dashboard';
+              }
+              if (profile.role === 'karyawan' && initialPage === 'sablon-form') {
+                initialPage = 'sablon';
+              }
             }
             self.currentPage = initialPage;
             syncHashUrl(initialPage);
@@ -1610,6 +1633,13 @@ export default {
     loadPageData: function (pageKey) {
       if (!this.user) return;
       this.cleanupPageDataSubscriptions();
+
+      if (pageKey === 'helper-portal' || this.user.role === 'helper') {
+        this.subscribeHelperTaskLogsList();
+        this.loadMasterTugasHelper(false);
+        return;
+      }
+
       this.refreshSidebarCounts(false);
 
       var initialLimit = this.getInitialServerLimit();
@@ -1700,7 +1730,6 @@ export default {
         this.subscribeJamKerjaList();
         this.subscribeHelperTaskLogsList();
         this.loadUsers(false);
-        this.loadMasterHelper(false);
         this.loadMasterTugasHelper(false);
         return;
       }
@@ -1732,7 +1761,6 @@ export default {
         this.loadMasterAsalPesanan(false);
         this.loadMasterStatusShopee(false);
         this.loadMasterGroupSablon(false);
-        this.loadMasterHelper(false);
         this.loadMasterTugasHelper(false);
         return;
       }
@@ -1773,7 +1801,6 @@ export default {
       this.loadMasterAsalPesanan(false);
       this.loadMasterStatusShopee(false);
       this.loadMasterGroupSablon(false);
-      this.loadMasterHelper(false);
       this.loadMasterTugasHelper(false);
       if (!this.unsubPesanan) {
         this.pesananLimit = 80;
@@ -1904,24 +1931,6 @@ export default {
         });
       } finally {
         this.loadingGroupSablon = false;
-      }
-    },
-    loadMasterHelper: async function (force) {
-      if (force === false && this.isCacheValid('helper', this.helperList.length > 0)) {
-        return;
-      }
-      this.loadingHelper = true;
-      try {
-        this.helperList = await ZcpMasterService.fetchHelper();
-        this.cacheTimestamps.helper = Date.now();
-        if (force !== false) this.refreshSidebarCounts(true);
-      } catch (err) {
-        this.addToast({
-          type: 'error',
-          message: 'Gagal memuat Master Helper: ' + ((err && err.message) || 'Akses ditolak')
-        });
-      } finally {
-        this.loadingHelper = false;
       }
     },
     loadMasterTugasHelper: async function (force) {
@@ -2151,7 +2160,7 @@ export default {
       var produk = String(filters.produk || '').trim();
       var statusShopee = String(filters.statusShopee || '').trim();
       var deadlineFilter = String(filters.deadlineFilter || 'all').trim();
-      var sortOrder = String(filters.sortOrder || 'newest').trim();
+      var sortOrder = String(filters.sortOrder || 'created_desc').trim();
       return Boolean(
         search ||
           (statusFilter && statusFilter !== 'all') ||
@@ -2160,7 +2169,7 @@ export default {
           produk ||
           statusShopee ||
           (deadlineFilter && deadlineFilter !== 'all') ||
-          (sortOrder && sortOrder !== 'newest')
+          (sortOrder && sortOrder !== 'created_desc')
       );
     },
     fetchPesananPageServer: async function (targetPage, filters, options) {
@@ -2170,6 +2179,7 @@ export default {
       var page = targetPage === 'operasional' ? 'operasional' : 'pesanan';
       var raw = filters && typeof filters === 'object' ? filters : {};
       var opts = options && typeof options === 'object' ? options : {};
+      var df = String(raw.deadlineFilter || 'all').trim();
       var normalized = {
         search: String(raw.search || '').trim(),
         statusFilter: raw.statusFilter || 'all',
@@ -2185,9 +2195,12 @@ export default {
         kategori: String(raw.kategori || '').trim(),
         produk: String(raw.produk || '').trim(),
         statusShopee: String(raw.statusShopee || '').trim(),
-        deadlineFilter: raw.deadlineFilter || 'all',
-        prioritizeDeadline: page === 'operasional',
-        sortOrder: raw.sortOrder || 'newest'
+        deadlineFilter: df,
+        prioritizeDeadline:
+          page === 'operasional' &&
+          (df === 'priority' || df === 'overdue' || df === 'soon'),
+        prioritizeShippedOnTop: page === 'operasional',
+        sortOrder: raw.sortOrder || 'created_desc'
       };
 
       var active = this.hasActiveOrderFilters(normalized);
@@ -2693,7 +2706,6 @@ export default {
         asalPesananCount: null,
         statusShopeeCount: null,
         groupSablonCount: null,
-        helperCount: null,
         tugasHelperCount: null
       };
       this.pesananStats = {
@@ -2711,7 +2723,6 @@ export default {
       this.asalPesananList = [];
       this.statusShopeeList = [];
       this.groupSablonList = [];
-      this.helperList = [];
       this.tugasHelperList = [];
       this.absensiWeeksList = [];
       this.currentWeekAbsensiGenerated = null;
@@ -2725,7 +2736,6 @@ export default {
       this.loadingAsalPesanan = false;
       this.loadingStatusShopee = false;
       this.loadingGroupSablon = false;
-      this.loadingHelper = false;
       this.loadingTugasHelper = false;
       this.loadingUsers = false;
       this.cacheTimestamps = {
@@ -2735,7 +2745,6 @@ export default {
         asalPesanan: 0,
         statusShopee: 0,
         groupSablon: 0,
-        helper: 0,
         tugasHelper: 0,
         users: 0,
         sidebarCounts: 0

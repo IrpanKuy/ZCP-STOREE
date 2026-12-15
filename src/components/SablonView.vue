@@ -154,111 +154,133 @@
         class="sablon-group"
         :class="{ 'is-done': sablon.statusSelesai }"
       >
-        <!-- Induk Row -->
+        <!-- Induk Row: Header Tombol di Atas, Detail Pesanan di Bawah (Hidden by Default) -->
         <div class="sablon-parent-row">
-          <div class="sablon-parent-main">
+          <div class="sablon-parent-header">
             <div class="sablon-title-row">
               <span class="item-mini-icon">
                 <span class="material-symbols-rounded" style="font-size: 18px;">print</span>
               </span>
               <div>
                 <div class="sablon-name">{{ sablon.namaSablon }}</div>
-                <div class="form-hint">
-                  Dibuat: {{ formatDate(sablon.createdAt) }}
-                  <span v-if="sablon.catatan"> • {{ sablon.catatan }}</span>
+                <div class="form-hint" style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                  <span>
+                    Dibuat: {{ formatDate(sablon.createdAt) }}
+                    <template v-if="sablon.catatan"> • {{ sablon.catatan }}</template>
+                  </span>
+                  <span
+                    v-if="!sablon.pesananItems || !sablon.pesananItems.length"
+                    class="sablon-empty-order-chip"
+                  >
+                    Tanpa pesanan terhubung
+                  </span>
                 </div>
               </div>
             </div>
 
+            <div class="sablon-parent-toolbar">
+              <button
+                v-if="sablon.pesananItems && sablon.pesananItems.length"
+                type="button"
+                class="btn btn-secondary btn-sm sablon-orders-toggle-btn"
+                :class="{ 'is-expanded': isOrdersExpanded(sablon.id) }"
+                :aria-expanded="isOrdersExpanded(sablon.id)"
+                @click="toggleOrdersExpanded(sablon.id)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">
+                  {{ isOrdersExpanded(sablon.id) ? 'expand_less' : 'expand_more' }}
+                </span>
+                <span>
+                  {{ isOrdersExpanded(sablon.id) ? 'Sembunyikan Pesanan' : 'Lihat Detail Pesanan' }}
+                  ({{ sablon.pesananItems.length }})
+                </span>
+              </button>
+
+              <button
+                v-if="sablon.fileSablon && sablon.fileSablon.length"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="openPreviewModal(sablon)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">attach_file</span>
+                <span>{{ sablon.fileSablon.length }} file</span>
+              </button>
+
+              <span class="badge-count">
+                {{ checkedCount(sablon) }}/{{ sablon.jumlahPerulangan }} Print
+              </span>
+
+              <span class="status-badge" :class="sablon.statusSelesai ? 'active' : 'warn'">
+                <span class="material-symbols-rounded" style="font-size: 15px;">
+                  {{ sablon.statusSelesai ? 'verified' : 'hourglass_top' }}
+                </span>
+                <span>{{ sablon.statusSelesai ? 'Selesai' : 'Proses' }}</span>
+              </span>
+
+              <span v-if="sablon.statusSelesai" class="completed-by-tag">
+                <span class="material-symbols-rounded" style="font-size: 14px;">person</span>
+                <span>Selesai oleh: {{ sablon.completedByName || 'Admin' }}</span>
+              </span>
+
+              <button
+                v-if="!sablon.statusSelesai || canUndoSelesai(sablon)"
+                type="button"
+                class="btn btn-sm"
+                :class="sablon.statusSelesai ? 'btn-secondary' : 'btn-info-solid'"
+                :disabled="Boolean(busyIds[sablon.id])"
+                @click="onToggleSablonSelesai(sablon)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">
+                  {{ sablon.statusSelesai ? 'undo' : 'done_all' }}
+                </span>
+                <span>{{ sablon.statusSelesai ? 'Batal Selesai' : 'Selesai' }}</span>
+              </button>
+              <span v-else class="form-hint">
+                Diselesaikan oleh {{ sablon.completedByName || 'Admin' }}
+              </span>
+
+              <button
+                v-if="!isKaryawan"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="Boolean(busyIds[sablon.id])"
+                @click="openEditPage(sablon)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">edit</span>
+                <span>Edit</span>
+              </button>
+              <button
+                v-if="!isKaryawan"
+                type="button"
+                class="btn btn-danger btn-sm"
+                :disabled="Boolean(busyIds[sablon.id])"
+                @click="confirmDelete(sablon)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">delete</span>
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Daftar Pesanan Terhubung (Default Disembunyikan) -->
+          <div
+            v-if="sablon.pesananItems && sablon.pesananItems.length && isOrdersExpanded(sablon.id)"
+            class="sablon-linked-orders-collapse"
+          >
             <div class="sablon-linked-orders">
-              <template v-if="sablon.pesananItems && sablon.pesananItems.length">
-                <div
-                  v-for="(item, iIdx) in sablon.pesananItems"
-                  :key="item.pesananId || iIdx"
-                  class="sablon-order-pill-simple"
-                >
-                  <strong>{{ item.namaPemesan }}</strong>
-                  <span style="opacity: 0.45;">&bull;</span>
-                  <span>{{ getCompactItemProductName(item) }}</span>
-                  <span v-if="item.jumlahProduk" class="badge-count" style="font-size: 11px;">
-                    {{ item.jumlahProduk }} pcs
-                  </span>
-                </div>
-              </template>
-              <div v-else class="sablon-linked-pill">
-                <span class="form-hint" style="display: inline-flex; align-items: center; gap: 5px;">
-                  <span class="material-symbols-rounded" style="font-size: 15px;">edit_note</span>
-                  <span>Tanpa pesanan terhubung</span>
+              <div
+                v-for="(item, iIdx) in sablon.pesananItems"
+                :key="item.pesananId || iIdx"
+                class="sablon-order-pill-simple"
+              >
+                <strong>{{ item.namaPemesan }}</strong>
+                <span style="opacity: 0.45;">&bull;</span>
+                <span>{{ getCompactItemProductName(item) }}</span>
+                <span v-if="item.jumlahProduk" class="badge-count" style="font-size: 11px;">
+                  {{ item.jumlahProduk }} pcs
                 </span>
               </div>
             </div>
-          </div>
-
-          <div class="sablon-parent-meta">
-            <button
-              v-if="sablon.fileSablon && sablon.fileSablon.length"
-              type="button"
-              class="btn btn-secondary btn-sm"
-              @click="openPreviewModal(sablon)"
-            >
-              <span class="material-symbols-rounded" style="font-size: 16px;">attach_file</span>
-              <span>{{ sablon.fileSablon.length }} file</span>
-            </button>
-
-            <span class="badge-count">
-              {{ checkedCount(sablon) }}/{{ sablon.jumlahPerulangan }} Print
-            </span>
-
-            <span class="status-badge" :class="sablon.statusSelesai ? 'active' : 'warn'">
-              <span class="material-symbols-rounded" style="font-size: 15px;">
-                {{ sablon.statusSelesai ? 'verified' : 'hourglass_top' }}
-              </span>
-              <span>{{ sablon.statusSelesai ? 'Selesai' : 'Proses' }}</span>
-            </span>
-
-            <span v-if="sablon.statusSelesai" class="completed-by-tag">
-              <span class="material-symbols-rounded" style="font-size: 14px;">person</span>
-              <span>Selesai oleh: {{ sablon.completedByName || 'Admin' }}</span>
-            </span>
-          </div>
-
-          <div class="sablon-parent-actions">
-            <button
-              v-if="!sablon.statusSelesai || canUndoSelesai(sablon)"
-              type="button"
-              class="btn btn-sm"
-              :class="sablon.statusSelesai ? 'btn-secondary' : 'btn-info-solid'"
-              :disabled="Boolean(busyIds[sablon.id])"
-              @click="onToggleSablonSelesai(sablon)"
-            >
-              <span class="material-symbols-rounded" style="font-size: 16px;">
-                {{ sablon.statusSelesai ? 'undo' : 'done_all' }}
-              </span>
-              <span>{{ sablon.statusSelesai ? 'Batal Selesai' : 'Selesai' }}</span>
-            </button>
-            <span v-else class="form-hint">
-              Diselesaikan oleh {{ sablon.completedByName || 'Admin' }}
-            </span>
-            <button
-              v-if="!isKaryawan"
-              type="button"
-              class="btn btn-secondary btn-sm"
-              :disabled="Boolean(busyIds[sablon.id])"
-              @click="openEditPage(sablon)"
-            >
-              <span class="material-symbols-rounded" style="font-size: 16px;">edit</span>
-              <span>Edit</span>
-            </button>
-            <button
-              v-if="!isKaryawan"
-              type="button"
-              class="btn btn-danger btn-sm"
-              :disabled="Boolean(busyIds[sablon.id])"
-              @click="confirmDelete(sablon)"
-            >
-              <span class="material-symbols-rounded" style="font-size: 16px;">delete</span>
-              <span>Hapus</span>
-            </button>
           </div>
         </div>
 
@@ -391,6 +413,7 @@ export default {
       currentPage: 1,
       localPageSize: this.defaultPageSize,
       busyIds: {},
+      expandedOrdersMap: {},
       previewSablon: null
     };
   },
@@ -583,6 +606,15 @@ export default {
     checkedCount: function (sablon) {
       if (!Array.isArray(sablon.perulanganChecks)) return 0;
       return sablon.perulanganChecks.filter(Boolean).length;
+    },
+    isOrdersExpanded: function (sablonId) {
+      return Boolean(sablonId && this.expandedOrdersMap[sablonId]);
+    },
+    toggleOrdersExpanded: function (sablonId) {
+      if (!sablonId) return;
+      var next = Object.assign({}, this.expandedOrdersMap);
+      next[sablonId] = !next[sablonId];
+      this.expandedOrdersMap = next;
     },
     openCreatePage: function () {
       if (this.isKaryawan) return;

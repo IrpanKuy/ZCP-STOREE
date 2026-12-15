@@ -5699,6 +5699,7 @@ function syncShopeeOrdersToFirestore(options) {
           shopeePackageNumber: shopeePackageNumber,
           shopeePaymentMethod: shopeePaymentMethod,
           shopeeCreateTime: Number(order.create_time) || nowSec,
+          shopeePayTime: Number(order.pay_time) || 0,
           shopeeUpdateTime: Number(order.update_time) || nowSec,
           shopeeShipByDate: Number(order.ship_by_date) || 0,
           shopeeBuyerUsername: String(order.buyer_username || ""),
@@ -5801,6 +5802,25 @@ function syncShopeeOrdersToFirestore(options) {
             upd.latestOrder.buyer_user_id,
           );
           statusPatchMask.push("shopeeBuyerUserId");
+        }
+        if (
+          upd.latestOrder &&
+          Number(upd.latestOrder.pay_time) > 0 &&
+          !existingOrderDoc.shopeePayTime
+        ) {
+          statusPatchPayload.shopeePayTime = Number(upd.latestOrder.pay_time);
+          statusPatchMask.push("shopeePayTime");
+        }
+        if (
+          upd.latestOrder &&
+          Number(upd.latestOrder.ship_by_date) > 0 &&
+          Number(existingOrderDoc.shopeeShipByDate || 0) !==
+            Number(upd.latestOrder.ship_by_date)
+        ) {
+          statusPatchPayload.shopeeShipByDate = Number(
+            upd.latestOrder.ship_by_date,
+          );
+          statusPatchMask.push("shopeeShipByDate");
         }
 
         if (!existingOrderDoc.deadlineManualOverride) {

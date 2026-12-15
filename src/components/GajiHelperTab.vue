@@ -9,34 +9,36 @@
           Pilih nama helper dan tugas yang dikerjakan. Bayaran tugas otomatis masuk ke rekap gaji periode {{ activeTimeRange.label }}.
         </p>
       </div>
-      <div v-if="!isKaryawan && (!helperList.length || !tugasHelperList.length)" class="panel-actions">
+      <div v-if="isSuperadmin && !tugasHelperList.length" class="panel-actions">
         <button type="button" class="btn btn-secondary btn-sm" @click="$emit('go-master')">
           <span class="material-symbols-rounded" style="font-size: 16px;">database</span>
-          <span>Kelola Master Helper</span>
+          <span>Kelola Master Tugas Helper</span>
         </button>
       </div>
     </div>
 
     <div
-      v-if="!helperList.length || !tugasHelperList.length"
+      v-if="!combinedHelperList.length || !tugasHelperList.length"
       class="alert alert-warning"
       style="margin: 16px 20px 20px;"
     >
       <span class="material-symbols-rounded">info</span>
       <div>
-        <span v-if="!helperList.length && !tugasHelperList.length">
-          Master Helper dan Master Tugas Helper masih kosong.
+        <span v-if="!combinedHelperList.length && !tugasHelperList.length">
+          Akun Helper dan Master Tugas Helper masih kosong.
         </span>
-        <span v-else-if="!helperList.length">
-          Master Nama Helper masih kosong.
+        <span v-else-if="!combinedHelperList.length">
+          Belum ada akun karyawan dengan role Helper yang aktif.
         </span>
         <span v-else>
           Master Tugas Helper masih kosong.
         </span>
         {{
-          isKaryawan
-            ? ' Hubungi Admin / Superadmin untuk menambahkannya di menu Master Data.'
-            : ' Silakan tambahkan terlebih dahulu di menu Master Data.'
+          !combinedHelperList.length
+            ? ' Buat akun dengan role Helper di menu Akun Karyawan (khusus Superadmin).'
+            : isKaryawan
+              ? ' Hubungi Admin / Superadmin untuk menambahkannya di menu Master Data.'
+              : ' Silakan tambahkan daftar tugas di menu Master Data > Master Tugas Helper.'
         }}
       </div>
     </div>
@@ -55,7 +57,7 @@
             required
           >
             <option value="" disabled>-- Pilih Nama Helper --</option>
-            <option v-for="h in helperList" :key="h.id" :value="h.id">
+            <option v-for="h in combinedHelperList" :key="h.id" :value="h.id">
               {{ h.namaHelper }}
             </option>
           </select>
@@ -125,7 +127,7 @@
 
         <select v-model="helperFilter" class="filter-select" aria-label="Filter helper">
           <option value="">Semua Helper</option>
-          <option v-for="h in helperList" :key="h.id" :value="h.id">
+          <option v-for="h in filterHelperOptions" :key="h.id" :value="h.id">
             {{ h.namaHelper }}
           </option>
         </select>
@@ -207,6 +209,13 @@
                 <span class="material-symbols-rounded" style="font-size: 14px;">person</span>
                 <span>{{ log.recordedByName || '-' }}</span>
               </span>
+              <span
+                v-if="log.recordedByRole === 'helper'"
+                class="role-badge helper"
+                style="margin-left: 6px; font-size: 10.5px; padding: 1px 7px;"
+              >
+                Helper
+              </span>
             </td>
             <td class="col-actions" data-label="Aksi">
               <button
@@ -266,7 +275,7 @@ export default {
         return { uid: '', nama: '', role: 'karyawan' };
       }
     },
-    helperList: {
+    usersList: {
       type: Array,
       default: function () {
         return [];
@@ -333,6 +342,43 @@ export default {
     currentUid: function () {
       return (this.user && this.user.uid) || '';
     },
+    combinedHelperList: function () {
+      var list = [];
+      var seenIds = {};
+      (this.usersList || []).forEach(function (u) {
+        if (!u || !u.uid || u.active === false || u.role !== 'helper') return;
+        var accId = 'user_' + u.uid;
+        if (seenIds[accId]) return;
+        seenIds[accId] = true;
+        list.push({
+          id: accId,
+          helperUid: u.uid,
+          namaHelper: String(u.nama || u.email || 'Helper').trim(),
+          isAccount: true
+        });
+      });
+      return list.sort(function (a, b) {
+        return String(a.namaHelper || '').localeCompare(String(b.namaHelper || ''), 'id-ID');
+      });
+    },
+    filterHelperOptions: function () {
+      var map = {};
+      var out = [];
+      this.combinedHelperList.forEach(function (h) {
+        if (!h || !h.id || map[h.id]) return;
+        map[h.id] = true;
+        out.push({ id: h.id, namaHelper: h.namaHelper });
+      });
+      (this.helperTaskLogs || []).forEach(function (log) {
+        var hid = log && log.helperId ? String(log.helperId) : '';
+        if (!hid || map[hid]) return;
+        map[hid] = true;
+        out.push({ id: hid, namaHelper: (log && log.namaHelper) || 'Helper' });
+      });
+      return out.sort(function (a, b) {
+        return String(a.namaHelper || '').localeCompare(String(b.namaHelper || ''), 'id-ID');
+      });
+    },
     timeFilteredLogs: function () {
       var range = this.activeTimeRange;
       if (!range || (!range.start && !range.end)) return this.helperTaskLogs || [];
@@ -351,7 +397,10 @@ export default {
       var q = this.searchQuery.trim().toLowerCase();
       var hf = this.helperFilter;
       return this.timeFilteredLogs.filter(function (log) {
-        if (hf && log.helperId !== hf) return false;
+        if (hf) {
+          var matchUid = hf.indexOf('user_') === 0 && log.helperUid === hf.slice(5);
+          if (log.helperId !== hf && !matchUid) return false;
+        }
         if (!q) return true;
         return (
           (log.namaHelper || '').toLowerCase().indexOf(q) !== -1 ||
@@ -419,7 +468,7 @@ export default {
     },
     submitHelperTask: async function () {
       if (this.saving) return;
-      var helper = (this.helperList || []).find(
+      var helper = (this.combinedHelperList || []).find(
         function (h) {
           return h.id === this.selectedHelperId;
         }.bind(this)
@@ -435,6 +484,7 @@ export default {
       try {
         await ZcpHelperTaskService.addHelperTaskLog({
           helper: helper,
+          helperUid: helper.helperUid || '',
           tugas: tugas
         });
         this.$emit('notify', {

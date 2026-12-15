@@ -15,7 +15,6 @@ var ASAL_PESANAN_COLLECTION = 'master_asal_pesanan';
 var KATEGORI_PRODUK_COLLECTION = 'master_kategori_produk';
 var STATUS_SHOPEE_COLLECTION = 'master_status_shopee';
 var GROUP_SABLON_COLLECTION = 'master_group_sablon';
-var HELPER_COLLECTION = 'master_helper';
 var TUGAS_HELPER_COLLECTION = 'master_tugas_helper';
 
 function getDbOrThrow() {
@@ -1318,91 +1317,6 @@ export const ZcpMasterService = {
         module: 'Master Group Sablon',
         targetName: targetName || id,
         details: 'Menghapus master group sablon'
-      });
-    }
-  },
-
-  fetchHelper: async function () {
-    var db = getDbOrThrow();
-    var snap = await db.collection(HELPER_COLLECTION).orderBy('createdAt', 'desc').get();
-    return snap.docs.map(function (doc) {
-      var data = doc.data() || {};
-      return {
-        id: doc.id,
-        namaHelper: data.namaHelper || '',
-        catatan: data.catatan || '',
-        createdAt: data.createdAt || null,
-        updatedAt: data.updatedAt || null
-      };
-    });
-  },
-
-  addHelper: async function (payload) {
-    var db = getDbOrThrow();
-    var namaHelper = (payload && payload.namaHelper ? String(payload.namaHelper) : '').trim();
-    if (!namaHelper) {
-      throw new Error('Nama helper wajib diisi.');
-    }
-    var catatan = (payload && payload.catatan ? String(payload.catatan) : '').trim();
-
-    var res = await db.collection(HELPER_COLLECTION).add({
-      namaHelper: namaHelper,
-      catatan: catatan,
-      createdAt: ZcpFirebase.serverTimestamp(),
-      updatedAt: ZcpFirebase.serverTimestamp()
-    });
-
-    if (ZcpActivityLogService) {
-      await ZcpActivityLogService.logActivity({
-        action: 'CREATE',
-        module: 'Master Helper',
-        targetName: namaHelper,
-        details: 'Menambahkan master helper baru'
-      });
-    }
-    return res;
-  },
-
-  updateHelper: async function (id, payload) {
-    var db = getDbOrThrow();
-    if (!id) {
-      throw new Error('ID helper tidak valid.');
-    }
-    var namaHelper = (payload && payload.namaHelper ? String(payload.namaHelper) : '').trim();
-    if (!namaHelper) {
-      throw new Error('Nama helper wajib diisi.');
-    }
-    var catatan = (payload && payload.catatan ? String(payload.catatan) : '').trim();
-
-    await db.collection(HELPER_COLLECTION).doc(id).update({
-      namaHelper: namaHelper,
-      catatan: catatan,
-      updatedAt: ZcpFirebase.serverTimestamp()
-    });
-
-    if (ZcpActivityLogService) {
-      await ZcpActivityLogService.logActivity({
-        action: 'UPDATE',
-        module: 'Master Helper',
-        targetName: namaHelper,
-        details: 'Memperbarui data master helper'
-      });
-    }
-  },
-
-  deleteHelper: async function (id, targetName) {
-    var db = getDbOrThrow();
-    if (!id) {
-      throw new Error('ID helper tidak valid.');
-    }
-    await db.collection(HELPER_COLLECTION).doc(id).delete();
-
-    if (ZcpActivityLogService) {
-      await ZcpActivityLogService.logActivity({
-        action: 'DELETE',
-        module: 'Master Helper',
-        targetName: targetName || id,
-        details: 'Menghapus master helper'
       });
     }
   },

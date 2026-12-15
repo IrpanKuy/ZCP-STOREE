@@ -101,7 +101,6 @@ export default {
     expedisiCount: { type: Number, default: 0 },
     asalPesananCount: { type: Number, default: 0 },
     statusShopeeCount: { type: Number, default: 0 },
-    helperCount: { type: Number, default: 0 },
     tugasHelperCount: { type: Number, default: 0 },
     boronganBadgeCount: { type: Number, default: 0 },
     usersCount: { type: Number, default: 0 }
@@ -115,7 +114,6 @@ export default {
         this.expedisiCount +
         this.asalPesananCount +
         this.statusShopeeCount +
-        this.helperCount +
         this.tugasHelperCount
       );
     },
@@ -126,6 +124,7 @@ export default {
     roleLabel: function () {
       if (this.userRole === 'superadmin') return 'Superadmin';
       if (this.userRole === 'admin') return 'Admin';
+      if (this.userRole === 'helper') return 'Helper';
       return 'Karyawan';
     },
     adminNavItems: function () {
@@ -162,6 +161,17 @@ export default {
       ];
     },
     navItems: function () {
+      if (this.userRole === 'helper') {
+        return [
+          {
+            key: 'helper-portal',
+            label: 'Tugas Helper',
+            icon: 'support_agent',
+            tone: 'amber',
+            badge: ''
+          }
+        ];
+      }
       return [
         {
           key: 'dashboard',
