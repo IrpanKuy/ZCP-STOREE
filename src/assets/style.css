@@ -681,6 +681,11 @@ textarea {
   padding: 12px 24px 88px 16px;
 }
 
+.main-wrapper.is-no-sidebar {
+  margin-left: 0;
+  padding: 14px 24px 64px;
+}
+
 .top-navbar {
   display: flex;
   align-items: center;

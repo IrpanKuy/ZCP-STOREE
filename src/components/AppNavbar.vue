@@ -2,6 +2,7 @@
 <header class="top-navbar">
   <div class="navbar-left">
     <button
+      v-if="userRole !== 'helper'"
       type="button"
       class="btn btn-secondary btn-icon menu-toggle-btn"
       aria-label="Buka menu navigasi"

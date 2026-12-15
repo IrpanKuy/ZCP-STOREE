@@ -17,6 +17,7 @@
 <!-- Layout Utama Setelah Login -->
 <div v-else class="app-shell">
   <app-sidebar
+    v-if="user.role !== 'helper'"
     :current-page="currentPage"
     :open="sidebarOpen"
     :user-email="user.email"
@@ -38,7 +39,7 @@
     @logout="requestLogout"
   ></app-sidebar>
 
-  <div class="main-wrapper">
+  <div class="main-wrapper" :class="{ 'is-no-sidebar': user.role === 'helper' }">
     <app-navbar
       :page-title="activePageMeta.title"
       :breadcrumb="activePageMeta.breadcrumb"
