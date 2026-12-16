@@ -2977,6 +2977,145 @@ function spNormalizeChatUsername(str) {
     .toLowerCase();
 }
 
+function spScanShopeeChatPages(opts) {
+  var o = opts || {};
+  var direction = o.direction === "latest" ? "latest" : "older";
+  var convType = String(o.type || "all").trim() || "all";
+  var maxPages = Math.max(1, Number(o.maxPages) || 10);
+  var pageSize = Math.min(50, Math.max(1, Number(o.pageSize) || 25));
+  var buyerUserId = Number(o.buyerUserId) || 0;
+  var targetUserA = spNormalizeChatUsername(o.buyerUsername);
+  var targetUserB = spNormalizeChatUsername(o.namaPemesan);
+  var seenConvIds = o.seenConvIds || {};
+
+  var nextNano = o.initialNano ? String(o.initialNano) : "";
+  var nextToken = "";
+  var prevCursorKey = "";
+  var pagesScanned = 0;
+  var newUniqueCount = 0;
+  var firstPageKeys = [];
+  var sampleToNames = [];
+  var matchedConv = null;
+
+  for (var page = 0; page < maxPages; page++) {
+    var query = {
+      direction: direction,
+      type: convType,
+      page_size: pageSize,
+    };
+    if (nextNano) {
+      query.next_timestamp_nano = nextNano;
+    } else if (nextToken) {
+      query.page_token = nextToken;
+    }
+
+    var listRes = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
+      method: "get",
+      query: query,
+    });
+    pagesScanned += 1;
+
+    var respObj = listRes && listRes.response ? listRes.response : {};
+    if (page === 0 && respObj && typeof respObj === "object") {
+      firstPageKeys = Object.keys(respObj);
+    }
+
+    var convList = spExtractConversationArray(respObj);
+
+    for (var cIdx = 0; cIdx < convList.length; cIdx++) {
+      var conv = convList[cIdx];
+      if (!conv || !conv.conversation_id) continue;
+      var cid = String(conv.conversation_id).trim();
+      if (!seenConvIds[cid]) {
+        seenConvIds[cid] = true;
+        newUniqueCount += 1;
+      }
+
+      var toId = Number(conv.to_id || conv.buyer_id || conv.user_id || 0);
+      var rawToName = String(
+        conv.to_name || conv.buyer_username || conv.user_name || ""
+      ).trim();
+      var toNameNorm = spNormalizeChatUsername(rawToName);
+      if (sampleToNames.length < 5 && rawToName) {
+        sampleToNames.push(rawToName);
+      }
+
+      var idMatch =
+        buyerUserId > 0 && toId > 0 && String(toId) === String(buyerUserId);
+      var nameMatch =
+        Boolean(toNameNorm) &&
+        ((targetUserA && toNameNorm === targetUserA) ||
+          (targetUserB && toNameNorm === targetUserB));
+
+      if (idMatch || nameMatch) {
+        matchedConv = {
+          conversationId: cid,
+          buyerUserId: toId > 0 ? toId : buyerUserId,
+          buyerUsername: rawToName,
+        };
+        break;
+      }
+    }
+
+    if (matchedConv) break;
+    if (!convList.length) break;
+
+    var pageResult =
+      respObj.page_result && typeof respObj.page_result === "object"
+        ? respObj.page_result
+        : {};
+    var nextCursorObj =
+      pageResult.next_cursor && typeof pageResult.next_cursor === "object"
+        ? pageResult.next_cursor
+        : {};
+    var hasMore = Boolean(
+      pageResult.more !== undefined
+        ? pageResult.more
+        : respObj.has_more !== undefined
+          ? respObj.has_more
+          : respObj.more
+    );
+    var candidateNano = String(
+      nextCursorObj.next_message_time_nano ||
+        nextCursorObj.next_timestamp_nano ||
+        pageResult.next_message_time_nano ||
+        pageResult.next_timestamp_nano ||
+        respObj.next_timestamp_nano ||
+        ""
+    ).trim();
+    var candidateToken = String(
+      pageResult.next_page_token || respObj.next_page_token || ""
+    ).trim();
+
+    if (!candidateNano && !candidateToken && hasMore && convList.length > 0) {
+      var lastConv = convList[convList.length - 1] || {};
+      var lastTs = Number(lastConv.last_message_timestamp || 0);
+      if (lastTs > 0) {
+        candidateNano =
+          lastTs > 999999999999999
+            ? String(lastTs)
+            : String(lastTs) + "000000000";
+      }
+    }
+
+    var cursorKey = candidateNano || candidateToken;
+    if (!hasMore || !cursorKey || cursorKey === prevCursorKey) {
+      break;
+    }
+    prevCursorKey = cursorKey;
+    nextNano = candidateNano;
+    nextToken = candidateToken;
+  }
+
+  return {
+    matched: matchedConv,
+    pagesScanned: pagesScanned,
+    newUniqueCount: newUniqueCount,
+    firstPageKeys: firstPageKeys,
+    sampleToNames: sampleToNames,
+  };
+}
+
 function handleShopeeFetchBuyerChatAction(payload) {
   var p = payload || {};
   var orderId = String(p.orderId || "").trim();
@@ -3052,111 +3191,81 @@ function handleShopeeFetchBuyerChatAction(payload) {
 
   try {
     if (!conversationId) {
-      var targetUserA = spNormalizeChatUsername(buyerUsername);
-      var targetUserB = spNormalizeChatUsername(namaPemesan);
-      var maxPages = 15;
-      var nextNano = "";
-      var nextToken = "";
-      var prevCursorKey = "";
+      var seenConvIds = {};
+      var scanPasses = [
+        { direction: "older", type: "all", maxPages: 15, initialNano: "" },
+        { direction: "latest", type: "all", maxPages: 10, initialNano: "" },
+        { direction: "older", type: "pinned", maxPages: 2, initialNano: "" },
+      ];
 
-      for (var page = 0; page < maxPages; page++) {
-        var query = {
-          direction: page === 0 ? "latest" : "older",
-          type: "all",
-          page_size: 25,
-        };
-        if (nextNano) {
-          query.next_timestamp_nano = nextNano;
-        } else if (nextToken) {
-          query.page_token = nextToken;
-        }
-
-        var listRes = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
-          method: "get",
-          query: query,
+      for (var pIdx = 0; pIdx < scanPasses.length; pIdx++) {
+        var passCfg = scanPasses[pIdx];
+        var passRes = spScanShopeeChatPages({
+          direction: passCfg.direction,
+          type: passCfg.type,
+          maxPages: passCfg.maxPages,
+          pageSize: 25,
+          initialNano: passCfg.initialNano,
+          buyerUserId: buyerUserId,
+          buyerUsername: buyerUsername,
+          namaPemesan: namaPemesan,
+          seenConvIds: seenConvIds,
         });
-        pagesScanned += 1;
 
-        var respObj = listRes && listRes.response ? listRes.response : {};
-        if (page === 0 && respObj && typeof respObj === "object") {
-          firstPageKeys = Object.keys(respObj);
+        pagesScanned += passRes.pagesScanned;
+        scannedConversations += passRes.newUniqueCount;
+        if (!firstPageKeys.length && passRes.firstPageKeys.length) {
+          firstPageKeys = passRes.firstPageKeys;
+        }
+        if (passRes.sampleToNames.length && sampleToNames.length < 5) {
+          for (var snIdx = 0; snIdx < passRes.sampleToNames.length; snIdx++) {
+            if (
+              sampleToNames.length < 5 &&
+              sampleToNames.indexOf(passRes.sampleToNames[snIdx]) === -1
+            ) {
+              sampleToNames.push(passRes.sampleToNames[snIdx]);
+            }
+          }
         }
 
-        var convList = spExtractConversationArray(respObj);
-        scannedConversations += convList.length;
-
-        for (var cIdx = 0; cIdx < convList.length; cIdx++) {
-          var conv = convList[cIdx];
-          if (!conv || !conv.conversation_id) continue;
-          var toId = Number(conv.to_id || conv.buyer_id || 0);
-          var rawToName = String(conv.to_name || conv.buyer_username || "").trim();
-          var toNameNorm = spNormalizeChatUsername(rawToName);
-          if (sampleToNames.length < 5 && rawToName) {
-            sampleToNames.push(rawToName);
+        if (passRes.matched) {
+          conversationId = passRes.matched.conversationId;
+          if (!buyerUserId && passRes.matched.buyerUserId > 0) {
+            buyerUserId = passRes.matched.buyerUserId;
           }
+          if (!buyerUsername && passRes.matched.buyerUsername) {
+            buyerUsername = passRes.matched.buyerUsername;
+          }
+          break;
+        }
 
-          var idMatch =
-            buyerUserId > 0 && toId > 0 && String(toId) === String(buyerUserId);
-          var nameMatch =
-            Boolean(toNameNorm) &&
-            ((targetUserA && toNameNorm === targetUserA) ||
-              (targetUserB && toNameNorm === targetUserB));
-
-          if (idMatch || nameMatch) {
-            conversationId = String(conv.conversation_id).trim();
-            if (!buyerUserId && toId > 0) buyerUserId = toId;
-            if (!buyerUsername && rawToName) buyerUsername = rawToName;
+        // Jika "older" tanpa cursor mengembalikan 0 percakapan di pass pertama, coba ulang dengan timestamp sekarang dalam nanodetik
+        if (pIdx === 0 && passRes.newUniqueCount === 0) {
+          var retryNowNano = String(Date.now()) + "000000";
+          var retryRes = spScanShopeeChatPages({
+            direction: "older",
+            type: "all",
+            maxPages: 15,
+            pageSize: 25,
+            initialNano: retryNowNano,
+            buyerUserId: buyerUserId,
+            buyerUsername: buyerUsername,
+            namaPemesan: namaPemesan,
+            seenConvIds: seenConvIds,
+          });
+          pagesScanned += retryRes.pagesScanned;
+          scannedConversations += retryRes.newUniqueCount;
+          if (retryRes.matched) {
+            conversationId = retryRes.matched.conversationId;
+            if (!buyerUserId && retryRes.matched.buyerUserId > 0) {
+              buyerUserId = retryRes.matched.buyerUserId;
+            }
+            if (!buyerUsername && retryRes.matched.buyerUsername) {
+              buyerUsername = retryRes.matched.buyerUsername;
+            }
             break;
           }
         }
-
-        if (conversationId) break;
-        if (!convList.length) break;
-
-        var pageResult =
-          respObj.page_result && typeof respObj.page_result === "object"
-            ? respObj.page_result
-            : {};
-        var nextCursorObj =
-          pageResult.next_cursor && typeof pageResult.next_cursor === "object"
-            ? pageResult.next_cursor
-            : {};
-        var hasMore = Boolean(
-          pageResult.more !== undefined
-            ? pageResult.more
-            : respObj.has_more !== undefined
-              ? respObj.has_more
-              : respObj.more
-        );
-        var candidateNano = String(
-          nextCursorObj.next_message_time_nano ||
-            pageResult.next_message_time_nano ||
-            pageResult.next_timestamp_nano ||
-            respObj.next_timestamp_nano ||
-            ""
-        ).trim();
-        var candidateToken = String(
-          pageResult.next_page_token || respObj.next_page_token || ""
-        ).trim();
-
-        if (!candidateNano && !candidateToken && hasMore && convList.length > 0) {
-          var lastConv = convList[convList.length - 1] || {};
-          var lastTs = Number(lastConv.last_message_timestamp || 0);
-          if (lastTs > 0) {
-            candidateNano =
-              lastTs > 999999999999999
-                ? String(lastTs)
-                : String(lastTs) + "000000000";
-          }
-        }
-
-        var cursorKey = candidateNano || candidateToken;
-        if (!hasMore || !cursorKey || cursorKey === prevCursorKey) {
-          break;
-        }
-        prevCursorKey = cursorKey;
-        nextNano = candidateNano;
-        nextToken = candidateToken;
       }
     }
 
@@ -3262,11 +3371,13 @@ function handleShopeeFetchBuyerChatAction(payload) {
       var content = spParseChatContent(m.content);
       var fromShopId = Number(m.from_shop_id) || 0;
       var fromId = Number(m.from_id) || 0;
+      var toIdMsg = Number(m.to_id) || 0;
       var srcStr = String(m.source || "").toLowerCase();
       var isSeller =
         (myShopId > 0 && fromShopId === myShopId) ||
         srcStr === "seller" ||
         srcStr === "shop" ||
+        (buyerUserId > 0 && toIdMsg > 0 && String(toIdMsg) === String(buyerUserId)) ||
         (buyerUserId > 0 && fromId > 0 && String(fromId) !== String(buyerUserId));
       var text = String(content.text || content.translation_text || "").trim();
       if (!text && content.order_sn) {
@@ -3324,7 +3435,7 @@ function testFetchShopeeChatSample() {
   var res = shopeeRequestRaw("/api/v2/sellerchat/get_conversation_list", {
     method: "get",
     query: {
-      direction: "latest",
+      direction: "older",
       type: "all",
       page_size: 5,
     },

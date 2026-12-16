@@ -63,8 +63,8 @@
 
         <!-- Status Loading -->
         <div v-if="loading" class="empty-state" style="padding: 36px 16px;">
-          <div class="spinner spinner-lg" style="margin-bottom: 10px;"></div>
-          <p style="margin: 0;">Mengambil riwayat chat pembeli dari Shopee...</p>
+          <div class="spinner spinner-lg" style="margin: 0 auto 12px;"></div>
+          <p style="margin: 0 auto;">Mengambil riwayat chat pembeli dari Shopee...</p>
         </div>
 
         <!-- Peringatan Error / Belum Ada Akses Chat API -->
@@ -82,7 +82,7 @@
             <span class="material-symbols-rounded">forum</span>
           </div>
           <h3 style="margin: 0 0 6px;">Pesanan Non-Shopee</h3>
-          <p style="margin: 0;">
+          <p style="margin: 0 auto;">
             Riwayat chat otomatis hanya tersedia untuk pesanan Shopee yang terhubung dengan Shopee API.
           </p>
         </div>
@@ -93,10 +93,10 @@
             <span class="material-symbols-rounded">chat_bubble_outline</span>
           </div>
           <h3 style="margin: 0 0 6px;">Belum ada percakapan chat</h3>
-          <p style="margin: 0;">
+          <p style="margin: 0 auto;">
             Pembeli ini belum memiliki riwayat chat dengan toko atau percakapan tidak ditemukan di Shopee.
           </p>
-          <p v-if="debugSummaryText" class="form-hint" style="margin: 8px 0 0; font-size: 11.5px;">
+          <p v-if="debugSummaryText" class="form-hint" style="margin: 8px auto 0; max-width: 420px; font-size: 11.5px;">
             {{ debugSummaryText }}
           </p>
         </div>
