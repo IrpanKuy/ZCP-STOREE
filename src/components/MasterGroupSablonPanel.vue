@@ -280,6 +280,26 @@
               </label>
             </div>
           </div>
+
+          <div class="group-desain-toggle-box" style="margin-top: 14px;">
+            <label class="toggle-switch-inline" :class="{ 'is-on': markDesainSelesai }" style="cursor: pointer;">
+              <input
+                v-model="markDesainSelesai"
+                type="checkbox"
+                style="display: none;"
+                :disabled="saving"
+              />
+              <span class="toggle-switch-track">
+                <span class="toggle-switch-thumb"></span>
+              </span>
+              <span class="toggle-switch-label">
+                Tandai Desain Selesai Otomatis ({{ markDesainSelesai ? 'ON' : 'OFF' }})
+              </span>
+            </label>
+            <div class="form-hint" style="margin-top: 4px;">
+              Saat ON, seluruh pesanan di group ini otomatis ditandai <strong>Desain Selesai</strong> ketika disimpan.
+            </div>
+          </div>
         </div>
 
         <div class="modal-footer">
@@ -340,6 +360,7 @@ export default {
       selectedPesananIds: [],
       orderSearchQuery: '',
       onlyActiveOrders: false,
+      markDesainSelesai: true,
       formError: '',
       saving: false
     };
@@ -441,6 +462,7 @@ export default {
       this.selectedPesananIds = [];
       this.orderSearchQuery = '';
       this.onlyActiveOrders = true;
+      this.markDesainSelesai = true;
       this.formError = '';
       this.modalOpen = true;
       this.$nextTick(function () {
@@ -456,6 +478,7 @@ export default {
       this.selectedPesananIds = Array.isArray(item.pesananIds) ? item.pesananIds.slice() : [];
       this.orderSearchQuery = '';
       this.onlyActiveOrders = false;
+      this.markDesainSelesai = true;
       this.formError = '';
       this.modalOpen = true;
       this.$nextTick(function () {
@@ -508,6 +531,14 @@ export default {
             type: 'success',
             message: 'Group sablon "' + cleanName + '" berhasil ditambahkan.'
           });
+        }
+        if (
+          this.markDesainSelesai &&
+          payload.pesananIds.length &&
+          ZcpPesananService &&
+          typeof ZcpPesananService.bulkMarkDesainSelesai === 'function'
+        ) {
+          await ZcpPesananService.bulkMarkDesainSelesai(payload.pesananIds);
         }
         this.modalOpen = false;
         this.$emit('changed');

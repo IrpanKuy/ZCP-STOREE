@@ -5684,6 +5684,7 @@ function syncShopeeOrdersToFirestore(options) {
           namaStatusShopee: statusMaster.namaStatus,
           catatan: spCleanName(order.note || order.message_to_seller || "", 500),
           anggapSablonSelesai: false,
+          desainSelesai: false,
           tanggalMulai: "",
           tanggalDeadline: deadlineYmd,
           statusSelesai: false,

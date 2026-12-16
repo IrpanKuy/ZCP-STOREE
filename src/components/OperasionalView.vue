@@ -482,12 +482,27 @@
             </span>
 
             <span
-              class="print-count-badge"
-              :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
-              title="Jumlah print sablon tercatat untuk pesanan ini"
+              v-if="order.desainSelesai"
+              class="desain-selesai-badge"
+              title="Desain pesanan sudah selesai"
             >
-              <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
-              <span>Print: {{ getOrderPrintCount(order) }}x</span>
+              <span class="material-symbols-rounded" style="font-size: 14px;">brush</span>
+              <span>Desain Selesai</span>
+            </span>
+
+            <span
+              class="print-count-badge"
+              :class="(getOrderPrintCount(order) > 0 || order.anggapSablonSelesai) ? 'has-print' : 'no-print'"
+              title="Status &amp; jumlah print sablon tercatat untuk pesanan ini"
+            >
+              <span class="material-symbols-rounded" style="font-size: 14px;">
+                {{ (getOrderPrintCount(order) > 0 || order.anggapSablonSelesai) ? 'verified' : 'print' }}
+              </span>
+              <span v-if="getOrderPrintCount(order) > 0">
+                Print Sablon Selesai ({{ getOrderPrintCount(order) }}x)
+              </span>
+              <span v-else-if="order.anggapSablonSelesai">Print Sablon Selesai</span>
+              <span v-else>Belum Print (0x)</span>
             </span>
 
             <span class="status-badge" :class="deadlineBadgeMeta(order).cls">
@@ -786,12 +801,27 @@
               </span>
 
               <span
-                class="print-count-badge"
-                :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
-                title="Jumlah print sablon tercatat untuk pesanan ini"
+                v-if="order.desainSelesai"
+                class="desain-selesai-badge"
+                title="Desain pesanan sudah selesai"
               >
-                <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
-                <span>Print: {{ getOrderPrintCount(order) }}x</span>
+                <span class="material-symbols-rounded" style="font-size: 14px;">brush</span>
+                <span>Desain Selesai</span>
+              </span>
+
+              <span
+                class="print-count-badge"
+                :class="(getOrderPrintCount(order) > 0 || order.anggapSablonSelesai) ? 'has-print' : 'no-print'"
+                title="Status &amp; jumlah print sablon tercatat untuk pesanan ini"
+              >
+                <span class="material-symbols-rounded" style="font-size: 14px;">
+                  {{ (getOrderPrintCount(order) > 0 || order.anggapSablonSelesai) ? 'verified' : 'print' }}
+                </span>
+                <span v-if="getOrderPrintCount(order) > 0">
+                  Print Sablon Selesai ({{ getOrderPrintCount(order) }}x)
+                </span>
+                <span v-else-if="order.anggapSablonSelesai">Print Sablon Selesai</span>
+                <span v-else>Belum Print (0x)</span>
               </span>
 
               <span class="status-badge done">
@@ -1273,6 +1303,12 @@ export default {
       type: Array,
       default: function () {
         return [];
+      }
+    },
+    sablonPrintCounts: {
+      type: Object,
+      default: function () {
+        return {};
       }
     },
     staffList: {
@@ -2399,6 +2435,14 @@ export default {
       return (order && order.namaProduk) || '-';
     },
     getOrderPrintCount: function (order) {
+      var id = order && order.id ? String(order.id) : '';
+      var map = this.sablonPrintCounts;
+      if (id && map && map.__loaded) {
+        return Math.max(0, Number(map[id]) || 0);
+      }
+      if (id && map && typeof map[id] === 'number') {
+        return Math.max(0, map[id]);
+      }
       return Math.max(0, Number(order && order.sablonPrintCount) || 0);
     },
     getOrderTotalQty: function (order) {

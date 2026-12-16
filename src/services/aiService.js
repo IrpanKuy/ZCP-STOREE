@@ -1271,6 +1271,12 @@ function buildPesananPayload(type, rawData, existingDoc, storeContext) {
     patch.namaSisi.forEach(function (s) {
       nextProgress[s] = Number(prevProgress[s]) || 0;
     });
+    if (prevProgress.__printCount !== undefined && prevProgress.__printCount !== null) {
+      var prevPrint = Number(prevProgress.__printCount);
+      if (isFinite(prevPrint) && prevPrint >= 0) {
+        nextProgress.__printCount = Math.floor(prevPrint);
+      }
+    }
     patch.sisiProgress = nextProgress;
   }
   if (data.expedisiId !== undefined || data.namaExpedisi !== undefined) {

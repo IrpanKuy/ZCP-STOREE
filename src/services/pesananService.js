@@ -116,6 +116,12 @@ function buildInitialSisiProgress(namaSisi, existingProgress) {
     var side = namaSisi[i];
     map[side] = Number(prev[side]) || 0;
   }
+  if (prev.__printCount !== undefined && prev.__printCount !== null) {
+    var pc = Number(prev.__printCount);
+    if (isFinite(pc) && pc >= 0) {
+      map.__printCount = Math.floor(pc);
+    }
+  }
   return map;
 }
 
@@ -850,7 +856,8 @@ function validateOrderPayload(payload) {
     statusShopeeId: String(payload.statusShopeeId || '').trim(),
     namaStatusShopee: String(payload.namaStatusShopee || '').trim(),
     catatan: (payload.catatan || '').trim(),
-    anggapSablonSelesai: Boolean(payload.anggapSablonSelesai)
+    anggapSablonSelesai: Boolean(payload.anggapSablonSelesai),
+    desainSelesai: Boolean(payload.desainSelesai)
   };
 }
 
@@ -919,6 +926,7 @@ function mapPesananDoc(doc) {
     namaStatusShopee: data.namaStatusShopee || '',
     catatan: data.catatan || '',
     anggapSablonSelesai: Boolean(data.anggapSablonSelesai),
+    desainSelesai: Boolean(data.desainSelesai),
     tanggalMulai: data.tanggalMulai || '',
     tanggalDeadline: data.tanggalDeadline || '',
     statusSelesai: Boolean(data.statusSelesai),
@@ -1312,6 +1320,13 @@ export const ZcpPesananService = {
     return latestPesananMap[id] || null;
   },
 
+  updateCachedPesananFields: function (id, patch) {
+    if (!id || !patch || typeof patch !== 'object') return;
+    if (latestPesananMap[id]) {
+      latestPesananMap[id] = Object.assign({}, latestPesananMap[id], patch);
+    }
+  },
+
   queryPesananServer: async function (filters, options) {
     var db = getDbOrThrow();
     var fIn = filters && typeof filters === 'object' ? filters : {};
@@ -1637,6 +1652,7 @@ export const ZcpPesananService = {
       namaStatusShopee: clean.namaStatusShopee,
       catatan: clean.catatan,
       anggapSablonSelesai: clean.anggapSablonSelesai,
+      desainSelesai: Boolean(clean.desainSelesai),
       produkNames: searchIdx.produkNames,
       kategoriNames: searchIdx.kategoriNames,
       searchTokens: searchIdx.searchTokens,
@@ -1690,7 +1706,7 @@ export const ZcpPesananService = {
       })
     );
 
-    await db.collection(PESANAN_COLLECTION).doc(id).update({
+    var updatePayload = {
       namaPemesan: clean.namaPemesan,
       namaPemesanLower: searchIdx.namaPemesanLower,
       asalPesananId: clean.asalPesananId,
@@ -1718,7 +1734,13 @@ export const ZcpPesananService = {
       kategoriNames: searchIdx.kategoriNames,
       searchTokens: searchIdx.searchTokens,
       updatedAt: ZcpFirebase.serverTimestamp()
-    });
+    };
+    if (payload && payload.desainSelesai !== undefined) {
+      updatePayload.desainSelesai = Boolean(payload.desainSelesai);
+    } else if (cached && cached.desainSelesai !== undefined) {
+      updatePayload.desainSelesai = Boolean(cached.desainSelesai);
+    }
+    await db.collection(PESANAN_COLLECTION).doc(id).update(updatePayload);
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({
@@ -2016,6 +2038,7 @@ export const ZcpPesananService = {
       anggapSablonSelesai: nextVal,
       updatedAt: ZcpFirebase.serverTimestamp()
     });
+    this.updateCachedPesananFields(id, { anggapSablonSelesai: nextVal });
 
     if (ZcpActivityLogService) {
       var label =
@@ -2031,6 +2054,74 @@ export const ZcpPesananService = {
           : 'Menonaktifkan status Anggap Semua Sablon Selesai (OFF)'
       });
     }
+  },
+
+  toggleDesainSelesai: async function (id, isDone, orderMeta) {
+    var db = getDbOrThrow();
+    if (!id) {
+      throw new Error('ID pesanan tidak valid.');
+    }
+    var nextVal = Boolean(isDone);
+    await db.collection(PESANAN_COLLECTION).doc(id).update({
+      desainSelesai: nextVal,
+      updatedAt: ZcpFirebase.serverTimestamp()
+    });
+    this.updateCachedPesananFields(id, { desainSelesai: nextVal });
+
+    if (ZcpActivityLogService) {
+      var label =
+        orderMeta && orderMeta.namaPemesan
+          ? orderMeta.namaPemesan + (orderMeta.namaProduk ? ' (' + orderMeta.namaProduk + ')' : '')
+          : id;
+      await ZcpActivityLogService.logActivity({
+        action: 'UPDATE',
+        module: 'Pesanan',
+        targetName: label,
+        details: nextVal ? 'Menandai Desain Selesai' : 'Membatalkan status Desain Selesai'
+      });
+    }
+  },
+
+  bulkMarkDesainSelesai: async function (ids) {
+    var db = getDbOrThrow();
+    var uniqueIds = cleanStringArray(ids);
+    if (!uniqueIds.length) return 0;
+    var ts = ZcpFirebase.serverTimestamp();
+    var updated = 0;
+    var self = this;
+    var CHUNK = 300;
+    for (var i = 0; i < uniqueIds.length; i += CHUNK) {
+      var slice = uniqueIds.slice(i, i + CHUNK);
+      var batch = db.batch();
+      slice.forEach(function (pid) {
+        batch.update(db.collection(PESANAN_COLLECTION).doc(pid), {
+          desainSelesai: true,
+          updatedAt: ts
+        });
+      });
+      try {
+        await batch.commit();
+        slice.forEach(function (pid) {
+          self.updateCachedPesananFields(pid, { desainSelesai: true });
+        });
+        updated += slice.length;
+      } catch (batchErr) {
+        for (var j = 0; j < slice.length; j++) {
+          var singleId = slice[j];
+          try {
+            await db.collection(PESANAN_COLLECTION).doc(singleId).update({
+              desainSelesai: true,
+              updatedAt: ts
+            });
+            self.updateCachedPesananFields(singleId, { desainSelesai: true });
+            updated += 1;
+          } catch (e) {
+            // Abaikan jika dokumen tidak ada atau tidak punya izin
+          }
+        }
+      }
+    }
+    return updated;
   },
 
   updateStatusShopee: async function (id, statusData, orderMeta) {
@@ -2187,6 +2278,7 @@ export const ZcpPesananService = {
       namaStatusShopee: clean.namaStatusShopee,
       catatan: clean.catatan,
       anggapSablonSelesai: clean.anggapSablonSelesai,
+      desainSelesai: false,
       produkNames: searchIdx.produkNames,
       kategoriNames: searchIdx.kategoriNames,
       searchTokens: searchIdx.searchTokens,

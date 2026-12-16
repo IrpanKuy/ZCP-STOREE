@@ -346,6 +346,12 @@ export default {
         return [];
       }
     },
+    sablonPrintCounts: {
+      type: Object,
+      default: function () {
+        return {};
+      }
+    },
     stats: {
       type: Object,
       default: null
@@ -515,6 +521,14 @@ export default {
       return (order && order.namaProduk) || '-';
     },
     getOrderPrintCount: function (order) {
+      var id = order && order.id ? String(order.id) : '';
+      var map = this.sablonPrintCounts;
+      if (id && map && map.__loaded) {
+        return Math.max(0, Number(map[id]) || 0);
+      }
+      if (id && map && typeof map[id] === 'number') {
+        return Math.max(0, map[id]);
+      }
       return Math.max(0, Number(order && order.sablonPrintCount) || 0);
     },
     getKontribusiTotal: function (order) {

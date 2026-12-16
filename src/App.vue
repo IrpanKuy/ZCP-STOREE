@@ -114,6 +114,7 @@
         :produk-list="produkList"
         :expedisi-list="expedisiList"
         :sablon-list="dashboardRecentSablons.length ? dashboardRecentSablons : sablonList"
+        :sablon-print-counts="sablonPrintCounts"
         :stats="dashboardStats"
         :loading="loadingPesanan"
         :loading-sablon="loadingSablon"
@@ -130,6 +131,7 @@
         :asal-pesanan-list="asalPesananList"
         :status-shopee-list="statusShopeeList"
         :group-sablon-list="groupSablonList"
+        :sablon-print-counts="sablonPrintCounts"
         :stats="pesananStats"
         :status-tab-counts="pesananStatusTabCounts"
         :page-info="pesananPageInfo"
@@ -159,6 +161,7 @@
         v-else-if="currentPage === 'operasional'"
         :pesanan-list="pesananList"
         :sablon-list="sablonList"
+        :sablon-print-counts="sablonPrintCounts"
         :produk-list="produkList"
         :kategori-produk-list="kategoriProdukList"
         :asal-pesanan-list="asalPesananList"
@@ -619,6 +622,7 @@ export default {
       dashboardUrgentOrders: [],
       dashboardRecentSablons: [],
       sablonList: [],
+      sablonPrintCounts: {},
       boronganRequestsList: [],
       absensiList: [],
       absensiWeeksList: [],
@@ -703,7 +707,8 @@ export default {
         groupSablon: 0,
         tugasHelper: 0,
         users: 0,
-        sidebarCounts: 0
+        sidebarCounts: 0,
+        sablonPrintCounts: 0
       },
       dashboardStats: {
         totalPesanan: 0,
@@ -1649,6 +1654,7 @@ export default {
       if (pageKey === 'dashboard') {
         this.refreshDashboardStats();
         this.loadDashboardHighlights();
+        this.loadSablonPrintCounts(false);
         return;
       }
 
@@ -1664,6 +1670,7 @@ export default {
           resetCursors: true,
           initialLoad: true
         });
+        this.loadSablonPrintCounts(false);
         this.loadMasterProduk(false);
         this.loadMasterKategoriProduk(false);
         this.loadMasterExpedisi(false);
@@ -1689,6 +1696,7 @@ export default {
           { showCompleted: this.showCompletedInOperasional },
           { page: 1, resetCursors: true, initialLoad: true }
         );
+        this.loadSablonPrintCounts(false);
         this.loadMasterProduk(false);
         this.loadMasterKategoriProduk(false);
         this.loadMasterAsalPesanan(false);
@@ -1932,6 +1940,27 @@ export default {
         });
       } finally {
         this.loadingGroupSablon = false;
+      }
+    },
+    loadSablonPrintCounts: async function (force) {
+      if (!this.user || !ZcpSablonService || typeof ZcpSablonService.fetchOrderPrintCountMap !== 'function') {
+        return;
+      }
+      if (
+        force === false &&
+        this.cacheTimestamps.sablonPrintCounts > 0 &&
+        this.sablonPrintCounts &&
+        this.sablonPrintCounts.__loaded &&
+        Date.now() - this.cacheTimestamps.sablonPrintCounts < MASTER_CACHE_TTL_MS
+      ) {
+        return;
+      }
+      try {
+        var map = await ZcpSablonService.fetchOrderPrintCountMap();
+        this.sablonPrintCounts = map;
+        this.cacheTimestamps.sablonPrintCounts = Date.now();
+      } catch (e) {
+        // Fallback ke nilai sablonPrintCount pada dokumen pesanan
       }
     },
     loadMasterTugasHelper: async function (force) {
@@ -2503,6 +2532,15 @@ export default {
           self.sablonList = list;
           self.hasMoreSablon = Boolean(hasMore);
           self.loadingSablon = false;
+          if (!hasMore && ZcpSablonService.computePrintCountsFromSablonList) {
+            self.sablonPrintCounts = Object.assign(
+              { __loaded: true },
+              ZcpSablonService.computePrintCountsFromSablonList(list)
+            );
+            self.cacheTimestamps.sablonPrintCounts = Date.now();
+          } else {
+            self.cacheTimestamps.sablonPrintCounts = 0;
+          }
           if (!initialSnapshotDone) {
             initialSnapshotDone = true;
             return;
@@ -2725,6 +2763,7 @@ export default {
       this.statusShopeeList = [];
       this.groupSablonList = [];
       this.tugasHelperList = [];
+      this.sablonPrintCounts = {};
       this.absensiWeeksList = [];
       this.currentWeekAbsensiGenerated = null;
       this.generatingWeeklyAbsensi = false;
@@ -2748,7 +2787,8 @@ export default {
         groupSablon: 0,
         tugasHelper: 0,
         users: 0,
-        sidebarCounts: 0
+        sidebarCounts: 0,
+        sablonPrintCounts: 0
       };
       if (ZcpSablonQueueService) {
         ZcpSablonQueueService.cleanupOnLogout();

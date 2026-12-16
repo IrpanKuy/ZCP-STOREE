@@ -76,11 +76,29 @@ function normalizeCheckMeta(rawMeta, checks) {
 function countChecked(data) {
   if (!data) return 0;
   var count = Math.max(1, parseInt(data.jumlahPerulangan, 10) || 1);
-  if (Array.isArray(data.perulanganChecks)) {
+  if (Array.isArray(data.perulanganChecks) && data.perulanganChecks.length > 0) {
     var checks = normalizeChecks(data.perulanganChecks, count);
-    return checks.filter(Boolean).length;
+    var checked = checks.filter(Boolean).length;
+    if (checked > 0) return checked;
   }
   return data.statusSelesai ? count : 0;
+}
+
+function computePrintCountsFromSablonList(list) {
+  var printCountsByOrder = {};
+  (Array.isArray(list) ? list : []).forEach(function (data) {
+    var checkedMult = countChecked(data);
+    if (checkedMult <= 0) return;
+    var items = Array.isArray(data.pesananItems) ? data.pesananItems : [];
+    var seenInSablon = {};
+    items.forEach(function (item) {
+      var pid = item && item.pesananId ? String(item.pesananId).trim() : '';
+      if (!pid || seenInSablon[pid]) return;
+      seenInSablon[pid] = true;
+      printCountsByOrder[pid] = (printCountsByOrder[pid] || 0) + checkedMult;
+    });
+  });
+  return printCountsByOrder;
 }
 
 function roundQty(num) {
@@ -211,17 +229,17 @@ function validateAndNormalizePayload(payload) {
 async function syncPesananProgress(affectedPesananIds, sablonOverride) {
   var db = getDbOrThrow();
   var ids = unionIds(affectedPesananIds, []);
-  if (!ids.length) return;
+  if (!ids.length) return {};
 
-  var workingList;
-  if (sablonListHydrated && !sablonListHasMore) {
-    workingList = latestSablonList.slice();
-  } else {
-    var allSablonSnap = await db.collection(SABLON_COLLECTION).get();
-    workingList = allSablonSnap.docs.map(function (doc) {
-      return Object.assign({ id: doc.id }, doc.data() || {});
-    });
+  var allSablonSnap;
+  try {
+    allSablonSnap = await db.collection(SABLON_COLLECTION).get({ source: 'server' });
+  } catch (srvErr) {
+    allSablonSnap = await db.collection(SABLON_COLLECTION).get();
   }
+  var workingList = (allSablonSnap && allSablonSnap.docs ? allSablonSnap.docs : []).map(function (doc) {
+    return Object.assign({ id: doc.id }, doc.data() || {});
+  });
 
   if (sablonOverride && sablonOverride.mode === 'delete' && sablonOverride.id) {
     workingList = workingList.filter(function (s) {
@@ -242,58 +260,97 @@ async function syncPesananProgress(affectedPesananIds, sablonOverride) {
     }
   }
 
-  var printCountsByOrder = {};
-  workingList.forEach(function (data) {
-    var checkedMult = countChecked(data);
-    if (checkedMult <= 0) return;
-    var items = Array.isArray(data.pesananItems) ? data.pesananItems : [];
-    var seenInSablon = {};
-    items.forEach(function (item) {
-      var pid = item && item.pesananId ? String(item.pesananId).trim() : '';
-      if (!pid || seenInSablon[pid]) return;
-      seenInSablon[pid] = true;
-      printCountsByOrder[pid] = (printCountsByOrder[pid] || 0) + checkedMult;
-    });
-  });
+  var printCountsByOrder = computePrintCountsFromSablonList(workingList);
 
   var CHUNK_SIZE = 400;
   var ts = ZcpFirebase.serverTimestamp();
   var existingCheckDocs = await Promise.all(
     ids.map(function (pid) {
-      var cached =
-        ZcpPesananService && typeof ZcpPesananService.getCachedPesanan === 'function'
-          ? ZcpPesananService.getCachedPesanan(pid)
-          : null;
-      if (cached) {
-        return Promise.resolve({ id: pid, exists: true, ref: db.collection(PESANAN_COLLECTION).doc(pid) });
-      }
-      return db.collection(PESANAN_COLLECTION).doc(pid).get();
+      return db
+        .collection(PESANAN_COLLECTION)
+        .doc(pid)
+        .get()
+        .catch(function () {
+          return null;
+        });
     })
   );
 
-  var validRefs = existingCheckDocs.filter(function (doc) {
+  var validDocs = existingCheckDocs.filter(function (doc) {
     return doc && doc.exists;
   });
 
-  for (var start = 0; start < validRefs.length; start += CHUNK_SIZE) {
-    var chunk = validRefs.slice(start, start + CHUNK_SIZE);
+  for (var start = 0; start < validDocs.length; start += CHUNK_SIZE) {
+    var chunk = validDocs.slice(start, start + CHUNK_SIZE);
     var batch = db.batch();
+    var pendingCachePatches = [];
     chunk.forEach(function (doc) {
+      var d = typeof doc.data === 'function' ? doc.data() || {} : {};
       var totalPrints = Math.max(0, Number(printCountsByOrder[doc.id]) || 0);
+      var nextProgress = Object.assign(
+        {},
+        d.sisiProgress && typeof d.sisiProgress === 'object' ? d.sisiProgress : {},
+        { __printCount: totalPrints }
+      );
       batch.update(doc.ref, {
-        sisiProgress: { __printCount: totalPrints },
+        sisiProgress: nextProgress,
         updatedAt: ts
       });
+      pendingCachePatches.push({
+        id: doc.id,
+        patch: { sisiProgress: nextProgress, sablonPrintCount: totalPrints }
+      });
     });
-    await batch.commit();
+    try {
+      await batch.commit();
+      if (ZcpPesananService && typeof ZcpPesananService.updateCachedPesananFields === 'function') {
+        pendingCachePatches.forEach(function (item) {
+          ZcpPesananService.updateCachedPesananFields(item.id, item.patch);
+        });
+      }
+    } catch (batchErr) {
+      for (var j = 0; j < pendingCachePatches.length; j++) {
+        var entry = pendingCachePatches[j];
+        try {
+          await db.collection(PESANAN_COLLECTION).doc(entry.id).update({
+            sisiProgress: entry.patch.sisiProgress,
+            updatedAt: ts
+          });
+          if (ZcpPesananService && typeof ZcpPesananService.updateCachedPesananFields === 'function') {
+            ZcpPesananService.updateCachedPesananFields(entry.id, entry.patch);
+          }
+        } catch (singleErr) {
+          // Abaikan dokumen yang gagal diupdate agar dokumen lain tetap tersinkron
+        }
+      }
+    }
   }
+
+  return printCountsByOrder;
 }
 export const ZcpSablonService = {
   roundQty: roundQty,
   buildOrderSablonSlots: buildOrderSablonSlots,
   expandItemToSideTotals: expandItemToSideTotals,
   extractPesananIds: extractPesananIds,
+  computePrintCountsFromSablonList: computePrintCountsFromSablonList,
   syncPesananProgress: syncPesananProgress,
+
+  fetchOrderPrintCountMap: async function () {
+    var db = getDbOrThrow();
+    var snap;
+    try {
+      snap = await db.collection(SABLON_COLLECTION).get({ source: 'server' });
+    } catch (srvErr) {
+      snap = await db.collection(SABLON_COLLECTION).get();
+    }
+    var list = (snap && snap.docs ? snap.docs : []).map(function (doc) {
+      return Object.assign({ id: doc.id }, doc.data() || {});
+    });
+    var map = computePrintCountsFromSablonList(list);
+    map.__loaded = true;
+    return map;
+  },
 
   subscribeSablon: function (onData, onError, limitCount) {
     var db = getDbOrThrow();

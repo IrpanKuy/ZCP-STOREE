@@ -325,12 +325,29 @@
               </span>
 
               <span
-                class="print-count-badge"
-                :class="getOrderPrintCount(order) > 0 ? 'has-print' : 'no-print'"
-                title="Jumlah print sablon tercatat untuk pesanan ini"
+                v-if="order.desainSelesai"
+                class="desain-selesai-badge"
+                title="Desain pesanan sudah selesai"
               >
-                <span class="material-symbols-rounded" style="font-size: 14px;">print</span>
-                <span>Print: {{ getOrderPrintCount(order) }}x</span>
+                <span class="material-symbols-rounded" style="font-size: 14px;">brush</span>
+                <span>Desain Selesai</span>
+              </span>
+
+              <span
+                class="print-count-badge"
+                :class="isOrderPrintSablonSelesai(order) ? 'has-print' : 'no-print'"
+                title="Status &amp; jumlah print sablon tercatat untuk pesanan ini"
+              >
+                <span class="material-symbols-rounded" style="font-size: 14px;">
+                  {{ isOrderPrintSablonSelesai(order) ? 'verified' : 'print' }}
+                </span>
+                <span v-if="getOrderPrintCount(order) > 0">
+                  Print Sablon Selesai ({{ getOrderPrintCount(order) }}x)
+                </span>
+                <span v-else-if="order.anggapSablonSelesai">
+                  Print Sablon Selesai
+                </span>
+                <span v-else>Belum Print (0x)</span>
               </span>
 
               <span class="status-badge" :class="order.statusSelesai ? 'done' : 'active'">
@@ -514,8 +531,16 @@
                 </option>
               </select>
 
+              <div
+                v-if="getOrderPrintCount(order) > 0"
+                class="print-selesai-status-pill"
+                title="Otomatis selesai karena sudah di-checklist di Manajemen Sablon"
+              >
+                <span class="material-symbols-rounded" style="font-size: 15px;">verified</span>
+                <span>Print Sablon Selesai ({{ getOrderPrintCount(order) }}x)</span>
+              </div>
               <button
-                v-if="!isReadOnly"
+                v-else-if="!isReadOnly"
                 type="button"
                 class="toggle-switch-inline"
                 :class="{ 'is-on': order.anggapSablonSelesai }"
@@ -537,7 +562,7 @@
                 class="status-badge done"
                 style="font-size: 11px;"
               >
-                Sablon Dianggap Selesai
+                Print Sablon Selesai
               </span>
             </div>
 
@@ -570,6 +595,21 @@
               >
                 <span class="material-symbols-rounded" style="font-size: 16px;">draft</span>
                 <span>Buka File Desain</span>
+              </button>
+
+              <button
+                v-if="!isReadOnly"
+                type="button"
+                class="btn btn-sm"
+                :class="order.desainSelesai ? 'btn-desain-done' : 'btn-secondary'"
+                :disabled="Boolean(togglingDesainMap[order.id])"
+                :title="order.desainSelesai ? 'Klik untuk batalkan status Desain Selesai' : 'Tandai desain pesanan ini sudah selesai'"
+                @click="onToggleDesainSelesai(order)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">
+                  {{ order.desainSelesai ? 'check_circle' : 'brush' }}
+                </span>
+                <span>{{ order.desainSelesai ? 'Desain Selesai ✓' : 'Desain Selesai' }}</span>
               </button>
 
               <button
@@ -732,8 +772,20 @@
               <strong>{{ resolveOrderStatusShopeeName(detailOrder) || 'Tanpa Status' }}</strong>
             </div>
             <div class="shopee-detail-kv">
-              <span>Jumlah Print Sablon</span>
-              <strong>Print: {{ getOrderPrintCount(detailOrder) }}x</strong>
+              <span>Status Desain</span>
+              <strong>{{ detailOrder.desainSelesai ? 'Desain Selesai ✓' : 'Belum Selesai' }}</strong>
+            </div>
+            <div class="shopee-detail-kv">
+              <span>Print Sablon</span>
+              <strong>
+                <template v-if="getOrderPrintCount(detailOrder) > 0">
+                  Print Sablon Selesai ({{ getOrderPrintCount(detailOrder) }}x)
+                </template>
+                <template v-else-if="detailOrder.anggapSablonSelesai">
+                  Print Sablon Selesai (Manual)
+                </template>
+                <template v-else>Belum Print (0x)</template>
+              </strong>
             </div>
             <div class="shopee-detail-kv">
               <span>Jasa Kirim / Expedisi</span>
@@ -1532,6 +1584,26 @@
             </button>
           </div>
         </div>
+
+        <div class="group-desain-toggle-box" style="margin-top: 14px;">
+          <label class="toggle-switch-inline" :class="{ 'is-on': groupModalMarkDesainSelesai }" style="cursor: pointer;">
+            <input
+              v-model="groupModalMarkDesainSelesai"
+              type="checkbox"
+              style="display: none;"
+              :disabled="savingGroupModal"
+            />
+            <span class="toggle-switch-track">
+              <span class="toggle-switch-thumb"></span>
+            </span>
+            <span class="toggle-switch-label">
+              Tandai Desain Selesai ({{ groupModalMarkDesainSelesai ? 'ON' : 'OFF' }})
+            </span>
+          </label>
+          <div class="form-hint" style="margin-top: 4px;">
+            Saat ON, ketika pesanan dimasukkan ke group dan disimpan maka status otomatis menjadi <strong>Desain Selesai</strong>.
+          </div>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -1667,6 +1739,12 @@ export default {
         return [];
       }
     },
+    sablonPrintCounts: {
+      type: Object,
+      default: function () {
+        return {};
+      }
+    },
     loading: { type: Boolean, default: false },
     searching: { type: Boolean, default: false },
     driveReady: { type: Boolean, default: false },
@@ -1732,6 +1810,7 @@ export default {
       editingOrder: null,
       saving: false,
       togglingSablonMap: {},
+      togglingDesainMap: {},
       updatingStatusShopeeMap: {},
       uploadProgressText: '',
       formError: '',
@@ -1758,6 +1837,7 @@ export default {
       buyerChatOrder: null,
       groupModalOrder: null,
       groupModalSelectedIds: [],
+      groupModalMarkDesainSelesai: true,
       newGroupName: '',
       newGroupCatatan: '',
       groupModalError: '',
@@ -2324,7 +2404,18 @@ export default {
       return out;
     },
     getOrderPrintCount: function (order) {
+      var id = order && order.id ? String(order.id) : '';
+      var map = this.sablonPrintCounts;
+      if (id && map && map.__loaded) {
+        return Math.max(0, Number(map[id]) || 0);
+      }
+      if (id && map && typeof map[id] === 'number') {
+        return Math.max(0, map[id]);
+      }
       return Math.max(0, Number(order && order.sablonPrintCount) || 0);
+    },
+    isOrderPrintSablonSelesai: function (order) {
+      return this.getOrderPrintCount(order) > 0 || Boolean(order && order.anggapSablonSelesai);
     },
     getOrderDisplayAmount: function (order) {
       if (!order) return 0;
@@ -3068,6 +3159,29 @@ export default {
         this.togglingSablonMap[order.id] = false;
       }
     },
+    onToggleDesainSelesai: async function (order) {
+      if (this.isReadOnly || !order || this.togglingDesainMap[order.id]) return;
+      var nextVal = !order.desainSelesai;
+      this.togglingDesainMap[order.id] = true;
+      try {
+        await ZcpPesananService.toggleDesainSelesai(order.id, nextVal, order);
+        order.desainSelesai = nextVal;
+        this.$emit('notify', {
+          type: nextVal ? 'success' : 'info',
+          message: nextVal
+            ? 'Desain pesanan "' + order.namaPemesan + '" ditandai selesai.'
+            : 'Status Desain Selesai untuk "' + order.namaPemesan + '" dibatalkan.'
+        });
+        this.$emit('refresh-orders');
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal mengubah status Desain Selesai.'
+        });
+      } finally {
+        this.togglingDesainMap[order.id] = false;
+      }
+    },
     onChangeOrderStatusShopee: async function (order, rawKey) {
       if (this.isReadOnly || !order || this.updatingStatusShopeeMap[order.id]) return;
       if (rawKey === '__snapshot__') return;
@@ -3160,6 +3274,7 @@ export default {
       this.groupModalSelectedIds = this.getOrderGroups(order.id).map(function (g) {
         return g.id;
       });
+      this.groupModalMarkDesainSelesai = true;
       this.newGroupName = '';
       this.newGroupCatatan = '';
       this.groupModalError = '';
@@ -3204,9 +3319,22 @@ export default {
         if (res && res.id && this.groupModalSelectedIds.indexOf(res.id) === -1) {
           this.groupModalSelectedIds.push(res.id);
         }
+        var markedDone = false;
+        if (this.groupModalMarkDesainSelesai && !this.groupModalOrder.desainSelesai) {
+          await ZcpPesananService.toggleDesainSelesai(
+            this.groupModalOrder.id,
+            true,
+            this.groupModalOrder
+          );
+          this.groupModalOrder.desainSelesai = true;
+          markedDone = true;
+        }
         this.newGroupName = '';
         this.newGroupCatatan = '';
         this.$emit('refresh-group-sablon');
+        if (markedDone) {
+          this.$emit('refresh-orders');
+        }
         this.$emit('notify', {
           type: 'success',
           message:
@@ -3214,7 +3342,8 @@ export default {
             cleanName +
             '" dibuat dan pesanan "' +
             this.groupModalOrder.namaPemesan +
-            '" langsung dimasukkan.'
+            '" langsung dimasukkan' +
+            (markedDone ? ' (Desain Selesai ✓).' : '.')
         });
       } catch (err) {
         this.groupModalError = (err && err.message) || 'Gagal membuat group baru.';
@@ -3232,13 +3361,31 @@ export default {
           this.groupModalSelectedIds,
           this.groupSablonList
         );
+        var markedDone = false;
+        if (
+          this.groupModalMarkDesainSelesai &&
+          this.groupModalSelectedIds.length > 0 &&
+          !this.groupModalOrder.desainSelesai
+        ) {
+          await ZcpPesananService.toggleDesainSelesai(
+            this.groupModalOrder.id,
+            true,
+            this.groupModalOrder
+          );
+          this.groupModalOrder.desainSelesai = true;
+          markedDone = true;
+        }
         this.$emit('refresh-group-sablon');
+        if (markedDone) {
+          this.$emit('refresh-orders');
+        }
         this.$emit('notify', {
           type: 'success',
           message:
             'Pengaturan group untuk pesanan "' +
             this.groupModalOrder.namaPemesan +
-            '" disimpan.'
+            '" disimpan' +
+            (markedDone ? ' dan ditandai Desain Selesai ✓.' : '.')
         });
         this.groupModalOrder = null;
       } catch (err) {

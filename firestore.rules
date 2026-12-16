@@ -70,6 +70,7 @@ service cloud.firestore {
                 ])
               )
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anggapSablonSelesai', 'updatedAt'])
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['desainSelesai', 'updatedAt'])
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['statusShopeeId', 'namaStatusShopee', 'updatedAt'])
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'statusShopeeId',
