@@ -145,6 +145,17 @@
         </select>
 
         <select
+          v-model="desainFilter"
+          class="filter-select"
+          aria-label="Filter status desain"
+          @change="emitServerQuery"
+        >
+          <option value="all">Semua Status Desain</option>
+          <option value="pending">Desain Belum Selesai</option>
+          <option value="done">Desain Selesai</option>
+        </select>
+
+        <select
           v-model="asalFilter"
           class="filter-select"
           aria-label="Filter asal pesanan"
@@ -1794,6 +1805,7 @@ export default {
     return {
       searchQuery: '',
       statusFilter: 'all',
+      desainFilter: 'all',
       kategoriFilter: '',
       produkFilter: '',
       asalFilter: '',
@@ -1870,6 +1882,7 @@ export default {
       return Boolean(
         (this.searchQuery || '').trim() ||
           this.statusFilter !== 'all' ||
+          this.desainFilter !== 'all' ||
           this.kategoriFilter ||
           this.produkFilter ||
           this.asalFilter ||
@@ -1988,6 +2001,7 @@ export default {
       var hasNonTabFilter = Boolean(
         (this.searchQuery || '').trim() ||
           this.statusFilter !== 'all' ||
+          this.desainFilter !== 'all' ||
           this.kategoriFilter ||
           this.produkFilter ||
           this.asalFilter
@@ -2091,6 +2105,7 @@ export default {
       return {
         search: (this.searchQuery || '').trim(),
         statusFilter: this.statusFilter || 'all',
+        desainFilter: this.desainFilter || 'all',
         showCompleted: true,
         asal: this.asalFilter || '',
         kategori: this.kategoriFilter || '',
@@ -2133,6 +2148,7 @@ export default {
     resetAllFilters: function () {
       this.searchQuery = '';
       this.statusFilter = 'all';
+      this.desainFilter = 'all';
       this.kategoriFilter = '';
       this.produkFilter = '';
       this.asalFilter = '';

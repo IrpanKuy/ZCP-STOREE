@@ -2185,6 +2185,7 @@ export default {
       if (!filters || typeof filters !== 'object') return false;
       var search = String(filters.search || '').trim();
       var statusFilter = String(filters.statusFilter || 'all').trim();
+      var desainFilter = String(filters.desainFilter || 'all').trim();
       var asal = String(filters.asal || '').trim();
       var kategori = String(filters.kategori || '').trim();
       var produk = String(filters.produk || '').trim();
@@ -2194,6 +2195,7 @@ export default {
       return Boolean(
         search ||
           (statusFilter && statusFilter !== 'all') ||
+          (desainFilter && desainFilter !== 'all') ||
           asal ||
           kategori ||
           produk ||
@@ -2213,6 +2215,7 @@ export default {
       var normalized = {
         search: String(raw.search || '').trim(),
         statusFilter: raw.statusFilter || 'all',
+        desainFilter: raw.desainFilter || 'all',
         showCompleted:
           page === 'operasional'
             ? raw.showCompleted !== undefined

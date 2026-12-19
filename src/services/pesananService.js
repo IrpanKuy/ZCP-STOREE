@@ -1114,6 +1114,8 @@ function matchesOrderFilters(order, f) {
   if (!f.showCompleted && order.statusSelesai) return false;
   if (f.statusFilter === 'active' && order.statusSelesai) return false;
   if (f.statusFilter === 'done' && !order.statusSelesai) return false;
+  if (f.desainFilter === 'done' && !order.desainSelesai) return false;
+  if (f.desainFilter === 'pending' && order.desainSelesai) return false;
 
   if (f.asal && String(order.namaAsalPesanan || '').trim() !== f.asal) {
     return false;
@@ -1345,6 +1347,7 @@ export const ZcpPesananService = {
     }
 
     var statusFilter = String(fIn.statusFilter || 'all').trim();
+    var desainFilter = String(fIn.desainFilter || 'all').trim();
     var showCompleted = fIn.showCompleted !== false;
     var asal = String(fIn.asal || '').trim();
     var kategori = String(fIn.kategori || '').trim();
@@ -1361,6 +1364,7 @@ export const ZcpPesananService = {
       searchLower: searchLower,
       searchTokensQuery: searchTokensQuery,
       statusFilter: statusFilter,
+      desainFilter: desainFilter,
       showCompleted: showCompleted,
       asal: asal,
       kategori: kategori,
@@ -1413,7 +1417,8 @@ export const ZcpPesananService = {
     var useCustomMemorySort = Boolean(
       useDeadlinePrioritySort ||
         prioritizeShippedOnTop ||
-        sortOrder !== 'created_desc'
+        sortOrder !== 'created_desc' ||
+        (desainFilter && desainFilter !== 'all')
     );
 
     var needsPostFilter = Boolean(
@@ -1422,6 +1427,7 @@ export const ZcpPesananService = {
         (produk && (!arrayContainsClause || arrayContainsClause[0] !== 'produkNames')) ||
         (kategori && (!arrayContainsClause || arrayContainsClause[0] !== 'kategoriNames')) ||
         (deadlineFilter && deadlineFilter !== 'all') ||
+        (desainFilter && desainFilter !== 'all') ||
         (!showCompleted && statusFilter === 'done')
     );
 
