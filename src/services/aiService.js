@@ -439,6 +439,7 @@ function buildSystemInstruction(storeContext) {
     '3. `master_produk`: field valid = { namaProduk, kategoriId, namaKategori, denganSisi (boolean, false untuk produk polos/tanpa sablon sisi), hppDefault (number >=0), imageUrl (string), images (array string), variantGroups: [{ id, name, denganSisi (boolean, HANYA di level grup — MAKS 1 grup boleh true!), options: [{ label, imageUrl, sisiList (array string, BUKAN namaSisi!) }] }], templateSisi: [{ id, namaTemplate, denganSisi (boolean), sisiList (array string), hppPerPcs (number|null), price (number >=0), stock (integer >=0), modelSku, variantAttributes, tierValues, imageUrl }], namaSisi (array string, [] jika denganSisi=false) }.\n' +
     '   - ATURAN PENTING VARIAN & SISI `master_produk`:\n' +
     '     * Untuk mengaktifkan Sisi (`denganSisi: true`) pada produk bervarian, WAJIB set `denganSisi: true` di **objek grup** dalam `variantGroups` yang menentukan sisi (misal grup `"Area Cetak"` -> `"denganSisi": true`), dan isi array `sisiList` (bukan `namaSisi`, dan jangan taruh `denganSisi` hanya di option/templateSisi tanpa mengubah `variantGroups`). Contoh: `variantGroups: [{ name: "Warna", denganSisi: false, options: [{ label: "Hitam" }] }, { name: "Area Cetak", denganSisi: true, options: [{ label: "Polos", sisiList: [] }, { label: "1 LOGO + A5", sisiList: ["1 LOGO", "A5"] }] }]`.\n' +
+    '     * Untuk mematikan Sisi (`denganSisi: true` -> `false`) pada produk/varian, set `denganSisi: false` di level produk DAN `denganSisi: false` pada grup terkait di `variantGroups` (serta kosongkan `sisiList: []`).\n' +
     '     * Jika mengisi/mengubah `variantGroups` tanpa mengirim `templateSisi`, sistem akan otomatis menyusun ulang kombinasi `templateSisi` beserta `sisiList`-nya sambil mempertahankan harga/stok/SKU lama.\n' +
     '4. `master_kategori_produk`: { namaKategori }.\n' +
     '5. `master_status_shopee`: { namaStatus }.\n' +
@@ -734,7 +735,7 @@ function formatDisplayValue(val, fieldName) {
           if ((g.options || []).length > 6) {
             optsText += ', ... (+' + ((g.options || []).length - 6) + ')';
           }
-          return g.name + (g.denganSisi ? ' [Sisi ON]' : '') + ': ' + optsText;
+          return g.name + (g.denganSisi ? ' [Sisi ON]' : ' [Sisi OFF]') + ': ' + optsText;
         })
         .join(' | ');
     }
@@ -1632,7 +1633,7 @@ function findMatchingTemplateForOption(optLabel, groupName, groupIndex, template
   });
 }
 
-function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, explicitProductDenganSisi, hasNewGroups) {
+function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, explicitProductDenganSisi, hasNewGroups, hasNewTemplates) {
   var list = Array.isArray(rawGroups) ? rawGroups : [];
   if (!list.length) return [];
 
@@ -1646,6 +1647,9 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
         prevGroups.find(function (pg) {
           return pg && ((g.id && pg.id === g.id) || normalizeText(pg.name) === normalizeText(name));
         }) || null;
+
+      var explicitGroupDenganSisi =
+        hasNewGroups && typeof g.denganSisi === 'boolean' ? g.denganSisi : undefined;
 
       var rawOpts = Array.isArray(g.options)
         ? g.options
@@ -1685,12 +1689,19 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
               ? item.sides
               : item.sisi
             : undefined;
-          var sisiList = rawOptSides !== undefined ? coerceAiSideArray(rawOptSides) : [];
-          if (isObj && item.denganSisi === true) {
-            anyOptWantsSisi = true;
-          }
-          if (sisiList.length > 0) {
-            anyOptHasSides = true;
+          var sisiList =
+            explicitGroupDenganSisi === false
+              ? []
+              : rawOptSides !== undefined
+              ? coerceAiSideArray(rawOptSides)
+              : [];
+          if (explicitGroupDenganSisi !== false) {
+            if (isObj && item.denganSisi === true) {
+              anyOptWantsSisi = true;
+            }
+            if (sisiList.length > 0) {
+              anyOptHasSides = true;
+            }
           }
 
           return {
@@ -1699,20 +1710,31 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
               (isObj && (item.imageUrl || item.image_url)) || (prevOpt && prevOpt.imageUrl) || ''
             ).trim(),
             sisiList: sisiList,
-            _optDenganSisi: isObj && typeof item.denganSisi === 'boolean' ? item.denganSisi : undefined
+            _optDenganSisi:
+              explicitGroupDenganSisi === false
+                ? false
+                : isObj && typeof item.denganSisi === 'boolean'
+                ? item.denganSisi
+                : undefined
           };
         })
         .filter(Boolean);
 
       if (!opts.length) return null;
 
+      var initialDenganSisi =
+        explicitGroupDenganSisi === false
+          ? false
+          : explicitGroupDenganSisi === true
+          ? true
+          : Boolean(anyOptWantsSisi || anyOptHasSides);
+
       return {
         id: String(g.id || (prevG && prevG.id) || '').trim() || 'vg_' + (gIdx + 1),
         name: name,
-        denganSisi:
-          explicitProductDenganSisi === false && !hasNewGroups
-            ? false
-            : Boolean(g.denganSisi === true || anyOptWantsSisi || anyOptHasSides),
+        denganSisi: initialDenganSisi,
+        _explicitDenganSisi: explicitGroupDenganSisi,
+        _prevDenganSisi: Boolean(prevG && prevG.denganSisi === true),
         _anyOptHasSides: anyOptHasSides,
         options: opts
       };
@@ -1721,27 +1743,65 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
 
   if (!prepared.length) return [];
 
-  // Pilih maksimal 1 grup aktif yang paling tepat (prioritas: grup yang punya isi sisiList, lalu grup dengan denganSisi=true)
+  var tplWithSides = (normalizedTemplates || []).filter(function (t) {
+    return t && t.denganSisi !== false && Array.isArray(t.sisiList) && t.sisiList.length > 0;
+  });
+
+  var hasExplicitGroupOn = prepared.some(function (g) {
+    return g._explicitDenganSisi === true;
+  });
+  var allGroupsExplicitlyOff =
+    Boolean(hasNewGroups) &&
+    prepared.length > 0 &&
+    prepared.every(function (g) {
+      return g._explicitDenganSisi === false;
+    });
+  var templatesExplicitlyTurnedOff =
+    !hasNewGroups &&
+    Boolean(hasNewTemplates) &&
+    tplWithSides.length === 0 &&
+    explicitProductDenganSisi !== true;
+  var forceAllOff =
+    (explicitProductDenganSisi === false && !hasExplicitGroupOn) ||
+    allGroupsExplicitlyOff ||
+    templatesExplicitlyTurnedOff;
+
+  // Pilih maksimal 1 grup aktif yang paling tepat tanpa menghidupkan kembali grup yang sengaja dimatikan
   var activeIdx = -1;
-  if (!(explicitProductDenganSisi === false && !hasNewGroups)) {
+  if (!forceAllOff) {
     activeIdx = prepared.findIndex(function (g) {
-      return g._anyOptHasSides;
+      return g._explicitDenganSisi === true && g._anyOptHasSides;
     });
     if (activeIdx === -1) {
       activeIdx = prepared.findIndex(function (g) {
-        return g.denganSisi;
+        return g._explicitDenganSisi === true;
+      });
+    }
+    if (activeIdx === -1) {
+      activeIdx = prepared.findIndex(function (g) {
+        return g._explicitDenganSisi !== false && g._anyOptHasSides;
+      });
+    }
+    if (activeIdx === -1) {
+      activeIdx = prepared.findIndex(function (g) {
+        return g._explicitDenganSisi !== false && g.denganSisi;
+      });
+    }
+    if (activeIdx === -1 && explicitProductDenganSisi !== false) {
+      activeIdx = prepared.findIndex(function (g) {
+        return g._explicitDenganSisi === undefined && g._prevDenganSisi;
       });
     }
 
-    var tplWithSides = (normalizedTemplates || []).filter(function (t) {
-      return t && t.denganSisi !== false && Array.isArray(t.sisiList) && t.sisiList.length > 0;
-    });
-
-    // Jika belum ada grup aktif padahal templateSisi / denganSisi produk ingin Sisi ON, pilih grup yang paling cocok
-    if (activeIdx === -1 && (tplWithSides.length > 0 || explicitProductDenganSisi === true)) {
-      var bestIdx = 0;
+    // Scoring otomatis hanya jika produk eksplisit ingin Sisi ON atau templateSisi BARU punya sisiList (bukan template lama!)
+    if (
+      activeIdx === -1 &&
+      (explicitProductDenganSisi === true || (Boolean(hasNewTemplates) && tplWithSides.length > 0))
+    ) {
+      var bestIdx = -1;
       var bestScore = -999;
       prepared.forEach(function (g, gIdx) {
+        if (g._explicitDenganSisi === false) return;
         var score = 0;
         if (/sisi|area|cetak|sablon|posisi|desain|logo|custom/i.test(g.name)) {
           score += 50;
@@ -1773,7 +1833,11 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
     if (!isActive) {
       g.options.forEach(function (o) {
         o.sisiList = [];
+        delete o._optDenganSisi;
       });
+      delete g._explicitDenganSisi;
+      delete g._prevDenganSisi;
+      delete g._anyOptHasSides;
       return;
     }
 
@@ -1802,6 +1866,13 @@ function repairAiVariantGroups(rawGroups, existingGroups, normalizedTemplates, e
         }
       });
     }
+
+    g.options.forEach(function (o) {
+      delete o._optDenganSisi;
+    });
+    delete g._explicitDenganSisi;
+    delete g._prevDenganSisi;
+    delete g._anyOptHasSides;
   });
 
   return prepared;
@@ -1911,7 +1982,8 @@ function buildMasterProdukPayload(rawData, storeContext, existingDoc) {
     existingGroups,
     rawTemplates,
     explicitDenganSisi,
-    hasNewGroups
+    hasNewGroups,
+    hasNewTemplates
   );
   var variantGroups =
     ZcpMasterService && ZcpMasterService.normalizeVariantGroups
@@ -1943,12 +2015,12 @@ function buildMasterProdukPayload(rawData, storeContext, existingDoc) {
     variantGroups.length > 0 &&
     ((hasNewGroups && !hasNewTemplates) ||
       (!rawTemplates.length) ||
-      (explicitDenganSisi === false && !hasNewTemplates))
+      (!rawDenganSisi && !hasNewTemplates))
   ) {
     rawTemplates = generateTemplatesFromVariantGroups(variantGroups, existingTemplates);
   }
 
-  if (explicitDenganSisi === false && !hasNewGroups) {
+  if (!rawDenganSisi) {
     rawTemplates = rawTemplates.map(function (t) {
       return Object.assign({}, t, { denganSisi: false, sisiList: [] });
     });

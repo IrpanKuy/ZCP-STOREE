@@ -131,6 +131,13 @@ export default {
       if (this.userRole !== 'superadmin') return [];
       return [
         {
+          key: 'kulakan',
+          label: 'Kulakan',
+          icon: 'shopping_cart_checkout',
+          tone: 'teal',
+          badge: ''
+        },
+        {
           key: 'profit-shopee',
           label: 'Profit Shopee',
           icon: 'trending_up',

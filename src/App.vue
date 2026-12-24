@@ -322,6 +322,22 @@
         @notify="addToast"
       ></master-produk-form-view>
 
+      <kulakan-view
+        v-else-if="currentPage === 'kulakan' && user.role === 'superadmin'"
+        :pesanan-list="pesananList"
+        :produk-list="produkList"
+        :kategori-produk-list="kategoriProdukList"
+        :status-shopee-list="statusShopeeList"
+        :kulakan-logs-list="kulakanLogsList"
+        :loading="loadingPesanan || loadingKulakanLogs"
+        :saving="savingKulakan"
+        :storage-mode="kulakanStorageMode"
+        @mark-kulakan="handleMarkKulakan"
+        @delete-kulakan-log="handleDeleteKulakanLog"
+        @toast="addToast"
+        @confirm="openConfirm"
+      ></kulakan-view>
+
       <profit-shopee-view
         v-else-if="currentPage === 'profit-shopee' && user.role === 'superadmin'"
         :orders-list="shopeeOrdersForProfit"
@@ -439,6 +455,7 @@ import AbsensiView from './components/AbsensiView.vue';
 import MasterDataView from './components/MasterDataView.vue';
 import MasterProdukFormView from './components/MasterProdukFormView.vue';
 import ProfitShopeeView from './components/ProfitShopeeView.vue';
+import KulakanView from './components/KulakanView.vue';
 import AkunKaryawanView from './components/AkunKaryawanView.vue';
 import ActivityLogView from './components/ActivityLogView.vue';
 import PengaturanView from './components/PengaturanView.vue';
@@ -462,8 +479,9 @@ import { ZcpWorkHoursService } from './services/workHoursService.js';
 import { ZcpHelperTaskService } from './services/helperTaskService.js';
 import { ZcpShopeeGatewayService } from './services/shopeeGatewayService.js';
 import { ZcpShopeeSyncService } from './services/shopeeSyncService.js';
+import { ZcpKulakanService } from './services/kulakanService.js';
 
-var SUPERADMIN_ONLY_PAGES = ['profit-shopee', 'akun-karyawan', 'log-aktivitas', 'pengaturan'];
+var SUPERADMIN_ONLY_PAGES = ['kulakan', 'profit-shopee', 'akun-karyawan', 'log-aktivitas', 'pengaturan'];
 var MASTER_CACHE_TTL_MS = 5 * 60 * 1000;
 var SIDEBAR_COUNTS_TTL_MS = 45 * 1000;
 var VALID_PAGES = [
@@ -476,6 +494,7 @@ var VALID_PAGES = [
   'absensi',
   'master-data',
   'master-produk-form',
+  'kulakan',
   'profit-shopee',
   'akun-karyawan',
   'log-aktivitas',
@@ -521,6 +540,7 @@ var PAGE_TITLES = {
   'sablon-form': { title: 'Buat Data Sablon', breadcrumb: 'Manajemen Sablon / Buat Sablon' },
   gaji: { title: 'Gaji', breadcrumb: 'Gaji' },
   absensi: { title: 'Absensi', breadcrumb: 'Absensi' },
+  kulakan: { title: 'Kulakan', breadcrumb: 'Kulakan' },
   'profit-shopee': { title: 'Profit Shopee', breadcrumb: 'Profit Shopee' },
   'akun-karyawan': { title: 'Akun Karyawan', breadcrumb: 'Akun Karyawan' },
   'log-aktivitas': { title: 'Log Aktivitas', breadcrumb: 'Log Aktivitas' },
@@ -557,6 +577,7 @@ export default {
     AbsensiView: AbsensiView,
     MasterDataView: MasterDataView,
     MasterProdukFormView: MasterProdukFormView,
+    KulakanView: KulakanView,
     ProfitShopeeView: ProfitShopeeView,
     AkunKaryawanView: AkunKaryawanView,
     ActivityLogView: ActivityLogView,
@@ -631,6 +652,10 @@ export default {
       dismissedAbsensiBanner: false,
       jamKerjaList: [],
       helperTaskLogs: [],
+      kulakanLogsList: [],
+      kulakanStorageMode: 'cloud',
+      loadingKulakanLogs: false,
+      savingKulakan: false,
       usersList: [],
       logsList: [],
       loadingProduk: false,
@@ -759,6 +784,7 @@ export default {
       unsubAbsensiWeeks: null,
       unsubJamKerja: null,
       unsubHelperTaskLogs: null,
+      unsubKulakanLogs: null,
       sablonFormState: ZcpSablonQueueService.formState,
       sablonAiQueue: ZcpSablonQueueService.aiQueue,
       sablonSaveJobs: ZcpSablonQueueService.saveJobs,
@@ -1786,6 +1812,17 @@ export default {
         return;
       }
 
+      if (pageKey === 'kulakan') {
+        if (!this.user || this.user.role !== 'superadmin') return;
+        this.pesananLimit = 500;
+        this.subscribePesananList({ statusSelesai: false });
+        this.subscribeKulakanLogsList();
+        this.loadMasterProduk(false);
+        this.loadMasterKategoriProduk(false);
+        this.loadMasterStatusShopee(false);
+        return;
+      }
+
       if (pageKey === 'akun-karyawan') {
         this.loadUsers(true);
         return;
@@ -2093,6 +2130,104 @@ export default {
           });
         }
       );
+    },
+    subscribeKulakanLogsList: function () {
+      if (typeof this.unsubKulakanLogs === 'function') {
+        this.unsubKulakanLogs();
+        this.unsubKulakanLogs = null;
+      }
+      if (!this.user || this.user.role !== 'superadmin' || !ZcpKulakanService) return;
+      var self = this;
+      this.loadingKulakanLogs = true;
+      this.unsubKulakanLogs = ZcpKulakanService.subscribeKulakanLogs(
+        function (list, meta) {
+          self.kulakanLogsList = list;
+          self.kulakanStorageMode = (meta && meta.storageMode) || 'cloud';
+          self.loadingKulakanLogs = false;
+        },
+        function (err) {
+          self.loadingKulakanLogs = false;
+          self.addToast({
+            type: 'error',
+            message: 'Gagal memuat Riwayat Kulakan: ' + ((err && err.message) || 'Akses ditolak')
+          });
+        }
+      );
+    },
+    handleMarkKulakan: async function (payload) {
+      if (!this.user || this.user.role !== 'superadmin') return;
+      this.savingKulakan = true;
+      try {
+        var res = await ZcpKulakanService.markItemsAsKulaked(payload);
+        if (res && res.storageMode === 'local') {
+          this.kulakanStorageMode = 'local';
+          this.kulakanLogsList = res.localLogs || ZcpKulakanService.readLocalLogs();
+        }
+        var totalQty = (Array.isArray(payload && payload.items) ? payload.items : []).reduce(
+          function (sum, it) {
+            return sum + (Number(it && it.qty) || 0);
+          },
+          0
+        );
+        if (ZcpActivityLogService && typeof ZcpActivityLogService.logActivity === 'function') {
+          ZcpActivityLogService.logActivity({
+            action: 'CREATE',
+            module: 'Kulakan',
+            targetName: (payload && payload.label) || 'Kulakan',
+            details:
+              'Menandai ' +
+              totalQty +
+              ' pcs (' +
+              ((payload && payload.items && payload.items.length) || 0) +
+              ' item) sudah dikulak.'
+          });
+        }
+        this.addToast({
+          type: 'success',
+          message:
+            'Berhasil menandai ' +
+            totalQty +
+            ' pcs sebagai Sudah Dikulak.' +
+            (res && res.storageMode === 'local' ? ' (Tersimpan lokal)' : '')
+        });
+      } catch (err) {
+        this.addToast({
+          type: 'error',
+          message: 'Gagal mencatat kulakan: ' + ((err && err.message) || 'Terjadi kesalahan')
+        });
+      } finally {
+        this.savingKulakan = false;
+      }
+    },
+    handleDeleteKulakanLog: async function (logItem) {
+      if (!this.user || this.user.role !== 'superadmin' || !logItem || !logItem.id) return;
+      this.savingKulakan = true;
+      try {
+        var res = await ZcpKulakanService.deleteKulakanLog(logItem.id, logItem.isLocal);
+        if (res && res.storageMode === 'local') {
+          this.kulakanStorageMode = 'local';
+          this.kulakanLogsList = res.localLogs || ZcpKulakanService.readLocalLogs();
+        }
+        if (ZcpActivityLogService && typeof ZcpActivityLogService.logActivity === 'function') {
+          ZcpActivityLogService.logActivity({
+            action: 'DELETE',
+            module: 'Kulakan',
+            targetName: logItem.label || 'Riwayat Kulakan',
+            details: 'Membatalkan riwayat kulakan ' + (logItem.totalQty || 0) + ' pcs.'
+          });
+        }
+        this.addToast({
+          type: 'success',
+          message: 'Riwayat kulakan dibatalkan. Item pesanan kembali masuk ke daftar Perlu Kulak.'
+        });
+      } catch (err) {
+        this.addToast({
+          type: 'error',
+          message: 'Gagal membatalkan riwayat kulakan: ' + ((err && err.message) || 'Terjadi kesalahan')
+        });
+      } finally {
+        this.savingKulakan = false;
+      }
     },
     subscribeHelperTaskLogsList: function () {
       if (typeof this.unsubHelperTaskLogs === 'function') {
@@ -2683,12 +2818,17 @@ export default {
         this.unsubHelperTaskLogs();
         this.unsubHelperTaskLogs = null;
       }
+      if (typeof this.unsubKulakanLogs === 'function') {
+        this.unsubKulakanLogs();
+        this.unsubKulakanLogs = null;
+      }
       this.pesananList = [];
       this.sablonList = [];
       this.boronganRequestsList = [];
       this.absensiList = [];
       this.jamKerjaList = [];
       this.helperTaskLogs = [];
+      this.kulakanLogsList = [];
       this.logsList = [];
       this.logsLoaded = false;
       this.lastLogDoc = null;

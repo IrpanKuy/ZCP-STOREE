@@ -530,7 +530,7 @@ export function resolveOptionFromVariantGroup(target, group, groupIndex) {
   return null;
 }
 
-function findLinkedMasterProdukForOrderItem(orderItem, produkList) {
+export function findLinkedMasterProdukForOrderItem(orderItem, produkList) {
   if (!orderItem || !Array.isArray(produkList) || !produkList.length) return null;
 
   var prodId = String(orderItem.produkId || '').trim();
@@ -568,7 +568,7 @@ function findLinkedMasterProdukForOrderItem(orderItem, produkList) {
   return null;
 }
 
-function findMatchingTemplateOnProduk(orderItem, prod) {
+export function findMatchingTemplateOnProduk(orderItem, prod) {
   if (!orderItem || !prod || !Array.isArray(prod.templateSisi) || !prod.templateSisi.length) {
     return null;
   }

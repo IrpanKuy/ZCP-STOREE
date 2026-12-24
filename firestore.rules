@@ -368,6 +368,11 @@ service cloud.firestore {
       allow read, create, update, delete: if isActiveUser();
     }
 
+    // Koleksi Log Kulakan / Restock Barang (hanya Superadmin)
+    match /kulakan_logs/{logId} {
+      allow read, create, update, delete: if isSuperAdmin();
+    }
+
     // Blokir seluruh akses ke koleksi lain secara default
     match /{document=**} {
       allow read, write: if false;
