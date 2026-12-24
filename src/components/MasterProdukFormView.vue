@@ -229,7 +229,7 @@
               />
             </div>
             <div class="form-hint">
-              Digunakan otomatis untuk hitung profit Shopee jika kombinasi varian tidak punya HPP khusus.
+              Modal dasar per pcs (mis. <strong>55000</strong>). Otomatis dipakai jika HPP varian dikosongkan.
             </div>
           </div>
         </div>
@@ -646,6 +646,11 @@
           </div>
         </div>
 
+        <!-- Petunjuk singkat isi HPP varian -->
+        <div v-if="templateRows.length > 0 && activeGroups.length > 0" class="form-hint" style="margin-bottom: 8px;">
+          Isi HPP varian dengan <strong>total modal per pcs</strong> (bukan selisih; mis. 55000 + 3000 → isi <strong>58000</strong>). Biarkan kosong untuk pakai Default (jangan isi 0).
+        </div>
+
         <!-- Tabel Matrix Kombinasi Varian -->
         <div v-if="templateRows.length > 0 && activeGroups.length > 0" class="shopee-matrix-wrap">
           <table class="shopee-matrix-table">
@@ -663,7 +668,10 @@
                     </span>
                   </div>
                 </th>
-                <th style="min-width: 140px;">HPP (Rp)</th>
+                <th style="min-width: 140px;">
+                  HPP Total (Rp)
+                  <div style="font-size: 10px; font-weight: 500; opacity: 0.72;">Kosong = Default</div>
+                </th>
                 <th style="min-width: 185px;">SKU / Info Shopee</th>
                 <th v-if="activeSisiGroup" style="min-width: 210px;">
                   Sisi Sablon (Otomatis)
