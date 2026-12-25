@@ -199,7 +199,6 @@
           <option value="final">Escrow Final (Selesai)</option>
           <option value="estimated">Escrow Estimasi</option>
           <option value="missing_hpp">Belum Ada HPP</option>
-          <option value="cancelled">Dibatalkan</option>
         </select>
 
         <button
@@ -551,6 +550,25 @@
 import TablePagination from './TablePagination.vue';
 import { ZcpPesananService } from '../services/pesananService.js';
 import { ZcpShopeeSyncService } from '../services/shopeeSyncService.js';
+import { mapShopeeStatusLabel } from '../services/shopeeMatchingUtils.js';
+
+var PROFIT_TAB_PRIORITY = {
+  'pesanan belum diproses': 1,
+  'belum diproses': 1,
+  'telah diproses': 2,
+  'perlu dikirim': 3,
+  'perlu kirim ulang': 4,
+  'diproses': 5,
+  'dikirim': 6,
+  'menunggu konfirmasi': 7,
+  'selesai': 8,
+  'belum bayar': 9,
+  'pengembalian': 10
+};
+
+var EXCLUDED_PROFIT_STATUS_RE = /^(pengajuan\s*batal|dibatalkan|di\s*batalkan|batal|cancelled|in_cancel)$/i;
+
+var DEFAULT_PROFIT_STATUS_KEY = 'pesanan belum diproses';
 
 function pad2(n) {
   return String(n).padStart(2, '0');
@@ -631,7 +649,7 @@ export default {
       filterRangeEnd: todayYmd,
       searchQuery: '',
       escrowFilter: '',
-      statusTab: 'belum_diproses',
+      statusTab: DEFAULT_PROFIT_STATUS_KEY,
       currentPage: 1,
       localPageSize: this.defaultPageSize,
       recalculatingHpp: false,
@@ -705,11 +723,46 @@ export default {
       return (this.filterRangeStart || '...') + ' s/d ' + (this.filterRangeEnd || '...');
     },
     statusTabs: function () {
-      return [
-        { label: 'Semua', value: 'all' },
-        { label: 'Pesanan Belum Diproses', value: 'belum_diproses' },
-        { label: 'Pesanan Telah Diproses', value: 'telah_diproses' }
-      ];
+      var self = this;
+      var seen = {};
+      var items = [];
+
+      function addStatus(rawName) {
+        var nm = String(rawName || '').trim();
+        if (!nm) return;
+        var low = nm.toLowerCase();
+        if (EXCLUDED_PROFIT_STATUS_RE.test(low) || seen[low]) return;
+        seen[low] = true;
+        items.push({ label: nm, value: low });
+      }
+
+      // Pastikan seluruh status dari Master Data selalu tersedia
+      (this.statusShopeeList || []).forEach(function (st) {
+        addStatus(st && st.namaStatus);
+      });
+
+      // Tambahkan juga seluruh status yang benar-benar ada pada data pesanan
+      this.baseFilteredOrders.forEach(function (order) {
+        addStatus(self.resolveOrderStatusLabel(order));
+      });
+
+      // Pastikan tab default tetap tampil meskipun belum ada datanya
+      if (!seen[DEFAULT_PROFIT_STATUS_KEY] && !seen['belum diproses']) {
+        addStatus('Pesanan Belum Diproses');
+      }
+
+      items.sort(function (a, b) {
+        var pa = PROFIT_TAB_PRIORITY[a.value] || 50;
+        var pb = PROFIT_TAB_PRIORITY[b.value] || 50;
+        if (pa !== pb) return pa - pb;
+        return a.label.localeCompare(b.label, 'id-ID');
+      });
+
+      var tabs = [{ label: 'Semua', value: 'all' }].concat(items);
+      if (this.statusTabCounts.__empty__ > 0 || this.statusTab === '__empty__') {
+        tabs.push({ label: 'Tanpa Status', value: '__empty__' });
+      }
+      return tabs;
     },
     activeStatusTabLabel: function () {
       var tabs = this.statusTabs;
@@ -726,6 +779,7 @@ export default {
 
       return (this.ordersList || []).filter(function (order) {
         if (!order || !order.shopeeOrderSn) return false;
+        if (self.isExcludedCancelledOrder(order)) return false;
         if (bounds) {
           var tsMs = self.getOrderTimestampMs(order);
           if (bounds.startMs !== null && tsMs < bounds.startMs) return false;
@@ -738,7 +792,6 @@ export default {
           return false;
         }
         if (ef === 'missing_hpp' && !prof.hasMissingHpp) return false;
-        if (ef === 'cancelled' && fin.escrowStatus !== 'cancelled') return false;
 
         if (!q) return true;
         var matchSn = (order.shopeeOrderSn || '').toLowerCase().indexOf(q) !== -1;
@@ -750,12 +803,11 @@ export default {
     },
     statusTabCounts: function () {
       var self = this;
-      var counts = { all: 0, belum_diproses: 0, telah_diproses: 0 };
+      var counts = { all: 0, __empty__: 0 };
       this.baseFilteredOrders.forEach(function (order) {
         counts.all += 1;
-        var bucket = self.getOrderStatusBucket(order);
-        if (bucket === 'belum_diproses') counts.belum_diproses += 1;
-        else if (bucket === 'telah_diproses') counts.telah_diproses += 1;
+        var key = self.getOrderStatusKey(order);
+        counts[key] = (counts[key] || 0) + 1;
       });
       return counts;
     },
@@ -763,7 +815,7 @@ export default {
       var self = this;
       if (this.statusTab === 'all') return this.baseFilteredOrders;
       return this.baseFilteredOrders.filter(function (order) {
-        return self.getOrderStatusBucket(order) === self.statusTab;
+        return self.getOrderStatusKey(order) === self.statusTab;
       });
     },
     paginatedOrders: function () {
@@ -838,33 +890,24 @@ export default {
           }
         }
       }
+      var code = String(order.shopeeOrderStatus || '').trim();
+      if (code) {
+        return mapShopeeStatusLabel(code);
+      }
       return '';
     },
-    getOrderStatusBucket: function (order) {
-      if (!order) return 'other';
+    getOrderStatusKey: function (order) {
+      var label = this.resolveOrderStatusLabel(order).trim();
+      return label ? label.toLowerCase() : '__empty__';
+    },
+    isExcludedCancelledOrder: function (order) {
+      if (!order) return false;
       var code = String(order.shopeeOrderStatus || '').toUpperCase().trim();
+      if (code === 'CANCELLED' || code === 'IN_CANCEL') return true;
+      var fin = this.getFin(order);
+      if (fin && fin.escrowStatus === 'cancelled') return true;
       var labelLow = this.resolveOrderStatusLabel(order).toLowerCase().trim();
-      if (
-        code === 'SHIPPED' ||
-        code === 'TO_CONFIRM_RECEIVE' ||
-        code === 'COMPLETED' ||
-        code === 'CANCELLED' ||
-        code === 'IN_CANCEL' ||
-        code === 'TO_RETURN' ||
-        /batal|cancel|dikirim|shipped|selesai|completed|kembali|return|menunggu\s*konfirmasi/i.test(labelLow)
-      ) {
-        return 'other';
-      }
-      if (
-        code === 'READY_TO_SHIP' ||
-        /belum\s*di\s*proses|perlu\s*di\s*proses|perlu\s*di\s*kirim/i.test(labelLow)
-      ) {
-        return 'belum_diproses';
-      }
-      if (code === 'PROCESSED' || /telah\s*di\s*proses|sudah\s*di\s*proses/i.test(labelLow)) {
-        return 'telah_diproses';
-      }
-      return 'other';
+      return EXCLUDED_PROFIT_STATUS_RE.test(labelLow);
     },
     formatRupiah: function (val) {
       return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
