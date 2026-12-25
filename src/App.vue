@@ -342,6 +342,7 @@
         v-else-if="currentPage === 'profit-shopee' && user.role === 'superadmin'"
         :orders-list="shopeeOrdersForProfit"
         :produk-list="produkList"
+        :status-shopee-list="statusShopeeList"
         :loading="loadingShopeeProfit"
         :syncing-shopee="syncingShopee"
         :shopee-sync-state="shopeeSyncState"
@@ -1808,6 +1809,7 @@ export default {
 
       if (pageKey === 'profit-shopee') {
         this.loadMasterProduk(false);
+        this.loadMasterStatusShopee(false);
         this.loadShopeeOrdersForProfit();
         return;
       }

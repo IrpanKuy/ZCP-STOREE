@@ -216,6 +216,23 @@
       </div>
     </div>
 
+    <!-- Tab Filter Status Pesanan (Mirip Menu Pesanan) -->
+    <div class="shopee-tabs-bar" role="tablist" aria-label="Filter status pesanan profit Shopee">
+      <button
+        v-for="tab in statusTabs"
+        :key="tab.value"
+        type="button"
+        role="tab"
+        class="shopee-tab-btn"
+        :class="{ active: statusTab === tab.value }"
+        :aria-selected="statusTab === tab.value"
+        @click="statusTab = tab.value"
+      >
+        <span>{{ tab.label }}</span>
+        <span class="shopee-tab-count">{{ statusTabCounts[tab.value] || 0 }}</span>
+      </button>
+    </div>
+
     <div v-if="loading" class="empty-state">
       <div class="spinner spinner-lg" style="margin-bottom: 12px;"></div>
       <p>Memuat data pesanan &amp; profit Shopee...</p>
@@ -225,11 +242,28 @@
       <div class="empty-state-icon">
         <span class="material-symbols-rounded">trending_up</span>
       </div>
-      <h3>Belum ada data profit pesanan Shopee</h3>
-      <p>
+      <h3>
+        {{
+          statusTab !== 'all' && statusTabCounts.all > 0
+            ? 'Tidak ada pesanan pada tab ' + activeStatusTabLabel
+            : 'Belum ada data profit pesanan Shopee'
+        }}
+      </h3>
+      <p v-if="statusTab !== 'all' && statusTabCounts.all > 0">
+        Terdapat <strong>{{ statusTabCounts.all }}</strong> pesanan Shopee lainnya yang sesuai filter saat ini. Pilih tab <strong>Semua</strong> untuk melihat seluruh pesanan.
+      </p>
+      <p v-else>
         Ambil pesanan Shopee melalui menu <strong>Pengaturan &gt; Shopee API &amp; Sync</strong> agar pesanan dan rincian potongan biaya tercatat otomatis.
       </p>
       <div class="action-group" style="justify-content: center;">
+        <button
+          v-if="statusTab !== 'all' && statusTabCounts.all > 0"
+          type="button"
+          class="btn btn-primary"
+          @click="statusTab = 'all'"
+        >
+          Lihat Semua Pesanan
+        </button>
         <button
           type="button"
           class="btn btn-secondary"
@@ -567,6 +601,12 @@ export default {
         return [];
       }
     },
+    statusShopeeList: {
+      type: Array,
+      default: function () {
+        return [];
+      }
+    },
     loading: { type: Boolean, default: false },
     syncingShopee: { type: Boolean, default: false },
     shopeeSyncState: {
@@ -591,6 +631,7 @@ export default {
       filterRangeEnd: todayYmd,
       searchQuery: '',
       escrowFilter: '',
+      statusTab: 'belum_diproses',
       currentPage: 1,
       localPageSize: this.defaultPageSize,
       recalculatingHpp: false,
@@ -611,6 +652,9 @@ export default {
       this.currentPage = 1;
     },
     escrowFilter: function () {
+      this.currentPage = 1;
+    },
+    statusTab: function () {
       this.currentPage = 1;
     }
   },
@@ -660,7 +704,21 @@ export default {
       if (this.timeFilterMode === 'month') return 'Bulan ' + (this.filterMonth || '-');
       return (this.filterRangeStart || '...') + ' s/d ' + (this.filterRangeEnd || '...');
     },
-    filteredOrders: function () {
+    statusTabs: function () {
+      return [
+        { label: 'Semua', value: 'all' },
+        { label: 'Pesanan Belum Diproses', value: 'belum_diproses' },
+        { label: 'Pesanan Telah Diproses', value: 'telah_diproses' }
+      ];
+    },
+    activeStatusTabLabel: function () {
+      var tabs = this.statusTabs;
+      for (var i = 0; i < tabs.length; i++) {
+        if (tabs[i].value === this.statusTab) return tabs[i].label;
+      }
+      return 'Semua';
+    },
+    baseFilteredOrders: function () {
       var self = this;
       var bounds = this.activeTimeBounds;
       var q = this.searchQuery.trim().toLowerCase();
@@ -688,6 +746,24 @@ export default {
         var matchProd = (order.namaProduk || '').toLowerCase().indexOf(q) !== -1;
         var matchTpl = (order.namaTemplateSisi || '').toLowerCase().indexOf(q) !== -1;
         return matchSn || matchBuyer || matchProd || matchTpl;
+      });
+    },
+    statusTabCounts: function () {
+      var self = this;
+      var counts = { all: 0, belum_diproses: 0, telah_diproses: 0 };
+      this.baseFilteredOrders.forEach(function (order) {
+        counts.all += 1;
+        var bucket = self.getOrderStatusBucket(order);
+        if (bucket === 'belum_diproses') counts.belum_diproses += 1;
+        else if (bucket === 'telah_diproses') counts.telah_diproses += 1;
+      });
+      return counts;
+    },
+    filteredOrders: function () {
+      var self = this;
+      if (this.statusTab === 'all') return this.baseFilteredOrders;
+      return this.baseFilteredOrders.filter(function (order) {
+        return self.getOrderStatusBucket(order) === self.statusTab;
       });
     },
     paginatedOrders: function () {
@@ -749,6 +825,47 @@ export default {
     }
   },
   methods: {
+    resolveOrderStatusLabel: function (order) {
+      if (!order) return '';
+      var direct = String(order.namaStatusShopee || '').trim();
+      if (direct) return direct;
+      var statusId = String(order.statusShopeeId || '').trim();
+      if (statusId && Array.isArray(this.statusShopeeList)) {
+        for (var i = 0; i < this.statusShopeeList.length; i++) {
+          var st = this.statusShopeeList[i];
+          if (st && String(st.id || '').trim() === statusId) {
+            return String(st.namaStatus || '').trim();
+          }
+        }
+      }
+      return '';
+    },
+    getOrderStatusBucket: function (order) {
+      if (!order) return 'other';
+      var code = String(order.shopeeOrderStatus || '').toUpperCase().trim();
+      var labelLow = this.resolveOrderStatusLabel(order).toLowerCase().trim();
+      if (
+        code === 'SHIPPED' ||
+        code === 'TO_CONFIRM_RECEIVE' ||
+        code === 'COMPLETED' ||
+        code === 'CANCELLED' ||
+        code === 'IN_CANCEL' ||
+        code === 'TO_RETURN' ||
+        /batal|cancel|dikirim|shipped|selesai|completed|kembali|return|menunggu\s*konfirmasi/i.test(labelLow)
+      ) {
+        return 'other';
+      }
+      if (
+        code === 'READY_TO_SHIP' ||
+        /belum\s*di\s*proses|perlu\s*di\s*proses|perlu\s*di\s*kirim/i.test(labelLow)
+      ) {
+        return 'belum_diproses';
+      }
+      if (code === 'PROCESSED' || /telah\s*di\s*proses|sudah\s*di\s*proses/i.test(labelLow)) {
+        return 'telah_diproses';
+      }
+      return 'other';
+    },
     formatRupiah: function (val) {
       return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
     },

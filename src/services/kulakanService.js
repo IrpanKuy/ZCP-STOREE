@@ -488,10 +488,11 @@ export function buildKulakanSummary(
   var totalSudahDikulakPcs = 0;
 
   var productGroupMap = {};
+  var orderGroupMap = {};
   var flatRowMap = {};
   var filteredOrderIdSet = {};
 
-  orders.forEach(function (order) {
+  orders.forEach(function (order, orderIdx) {
     var bucket = classifyKulakanOrderStatus(order, statuses);
     if (!bucket) return;
 
@@ -700,6 +701,59 @@ export function buildKulakanSummary(
           pg.earliestDeadlineDays = orderEntry.deadlineDays;
         }
       }
+
+      // Tambahkan ke orderGroupMap (Per Pesanan)
+      var orderKey = String(order.id || '') || 'order_' + orderIdx;
+      if (!orderGroupMap[orderKey]) {
+        orderGroupMap[orderKey] = {
+          orderId: order.id || '',
+          orderKey: orderKey,
+          orderSn: String(order.shopeeOrderSn || '').trim(),
+          namaPemesan: String(order.namaPemesan || 'Tanpa Nama').trim(),
+          statusBucket: bucket,
+          namaStatusShopee: orderStatusLabel,
+          earliestDeadline: String(order.tanggalDeadline || '').trim(),
+          totalQty: 0,
+          rawItemCount: 0,
+          itemMap: {},
+          allRawEntries: []
+        };
+      }
+      var og = orderGroupMap[orderKey];
+      var logEntry = {
+        key: itemKey,
+        orderId: order.id || '',
+        orderSn: String(order.shopeeOrderSn || '').trim(),
+        namaPemesan: String(order.namaPemesan || 'Tanpa Nama').trim(),
+        namaProduk: info.namaProduk,
+        variantLabel: info.variantLabel,
+        statusBucket: bucket,
+        namaStatusShopee: orderStatusLabel,
+        qty: remainingQty
+      };
+      if (!og.itemMap[info.rowKey]) {
+        og.itemMap[info.rowKey] = {
+          rowKey: info.rowKey,
+          productKey: info.productKey,
+          produkId: info.produkId,
+          namaProduk: info.namaProduk,
+          namaKategori: info.namaKategori,
+          imageUrl: info.imageUrl,
+          variantKey: info.variantKey,
+          variantLabel: info.variantLabel,
+          variantShortLabel: info.variantShortLabel,
+          physicalAttributes: info.physicalAttributes,
+          qty: 0,
+          rawEntries: []
+        };
+      }
+      var ogItem = og.itemMap[info.rowKey];
+      if (!ogItem.imageUrl && info.imageUrl) ogItem.imageUrl = info.imageUrl;
+      ogItem.qty += remainingQty;
+      ogItem.rawEntries.push(logEntry);
+      og.totalQty += remainingQty;
+      og.rawItemCount += 1;
+      og.allRawEntries.push(logEntry);
     });
 
     if (orderHasPendingItem) {
@@ -796,6 +850,36 @@ export function buildKulakanSummary(
     };
   });
 
+  // Finalisasi orderGroups (Per Pesanan)
+  var orderGroups = Object.keys(orderGroupMap).map(function (k) {
+    var og = orderGroupMap[k];
+    var items = Object.keys(og.itemMap).map(function (rk) {
+      return og.itemMap[rk];
+    });
+    items.sort(function (a, b) {
+      if (sortBy === 'name_asc') {
+        var cmpP = a.namaProduk.localeCompare(b.namaProduk, 'id');
+        return cmpP !== 0 ? cmpP : a.variantLabel.localeCompare(b.variantLabel, 'id');
+      }
+      if (b.qty !== a.qty) return b.qty - a.qty;
+      return a.namaProduk.localeCompare(b.namaProduk, 'id');
+    });
+    return {
+      orderId: og.orderId,
+      orderKey: og.orderKey,
+      orderSn: og.orderSn,
+      namaPemesan: og.namaPemesan,
+      statusBucket: og.statusBucket,
+      namaStatusShopee: og.namaStatusShopee,
+      earliestDeadline: og.earliestDeadline,
+      totalQty: og.totalQty,
+      itemCount: items.length,
+      rawItemCount: og.rawItemCount,
+      items: items,
+      allRawEntries: og.allRawEntries
+    };
+  });
+
   if (sortBy === 'name_asc') {
     productGroups.sort(function (a, b) {
       return a.namaProduk.localeCompare(b.namaProduk, 'id');
@@ -804,9 +888,19 @@ export function buildKulakanSummary(
       var cmp = a.namaProduk.localeCompare(b.namaProduk, 'id');
       return cmp !== 0 ? cmp : a.variantLabel.localeCompare(b.variantLabel, 'id');
     });
+    orderGroups.sort(function (a, b) {
+      var cmp = a.namaPemesan.localeCompare(b.namaPemesan, 'id');
+      return cmp !== 0 ? cmp : a.orderSn.localeCompare(b.orderSn, 'id');
+    });
   } else if (sortBy === 'deadline_asc') {
     productGroups.sort(compareDeadline);
     flatRows.sort(compareDeadline);
+    orderGroups.sort(function (a, b) {
+      var da = a.earliestDeadline || '9999-12-31';
+      var db = b.earliestDeadline || '9999-12-31';
+      if (da !== db) return da < db ? -1 : 1;
+      return b.totalQty - a.totalQty;
+    });
   } else {
     productGroups.sort(function (a, b) {
       if (b.totalQty !== a.totalQty) return b.totalQty - a.totalQty;
@@ -815,6 +909,10 @@ export function buildKulakanSummary(
     flatRows.sort(function (a, b) {
       if (b.totalQty !== a.totalQty) return b.totalQty - a.totalQty;
       return a.namaProduk.localeCompare(b.namaProduk, 'id');
+    });
+    orderGroups.sort(function (a, b) {
+      if (b.totalQty !== a.totalQty) return b.totalQty - a.totalQty;
+      return a.namaPemesan.localeCompare(b.namaPemesan, 'id');
     });
   }
 
@@ -827,6 +925,7 @@ export function buildKulakanSummary(
 
   return {
     productGroups: productGroups,
+    orderGroups: orderGroups,
     flatRows: flatRows,
     allPendingOrderItems: allPendingOrderItems,
     statusCounts: statusCounts,

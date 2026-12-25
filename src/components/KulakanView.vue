@@ -179,22 +179,22 @@
             <button
               type="button"
               class="kulakan-view-btn"
+              :class="{ active: viewMode === 'orders' }"
+              title="Tampilan per Pesanan"
+              @click="viewMode = 'orders'"
+            >
+              <span class="material-symbols-rounded">receipt_long</span>
+              <span>Per Pesanan</span>
+            </button>
+            <button
+              type="button"
+              class="kulakan-view-btn"
               :class="{ active: viewMode === 'grouped' }"
               title="Tampilan per Produk"
               @click="viewMode = 'grouped'"
             >
               <span class="material-symbols-rounded">view_agenda</span>
               <span>Per Produk</span>
-            </button>
-            <button
-              type="button"
-              class="kulakan-view-btn"
-              :class="{ active: viewMode === 'table' }"
-              title="Tabel Ringkas"
-              @click="viewMode = 'table'"
-            >
-              <span class="material-symbols-rounded">table_rows</span>
-              <span>Tabel</span>
             </button>
           </div>
 
@@ -388,91 +388,148 @@
           </div>
         </div>
 
-        <!-- MODE 2: TABEL RINGKAS -->
-        <div v-else class="kulakan-table-wrap">
-          <table class="kulakan-table">
-            <thead>
-              <tr>
-                <th>Produk</th>
-                <th>Varian</th>
-                <th style="text-align: center;">Perlu Kulak</th>
-                <th style="text-align: center;">Pesanan</th>
-                <th style="text-align: right;">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in summary.flatRows" :key="row.rowKey" class="kulakan-table-row">
-                <td>
-                  <div class="kulakan-table-prod">
-                    <button
-                      type="button"
-                      class="kulakan-table-thumb"
-                      :class="{ 'is-clickable': Boolean(row.imageUrl) }"
-                      :title="row.imageUrl ? 'Klik untuk memperbesar gambar' : 'Tidak ada gambar'"
-                      @click="row.imageUrl && openLightbox(row.imageUrl, row.namaProduk, row.variantLabel)"
-                    >
-                      <img v-if="row.imageUrl" :src="row.imageUrl" :alt="row.namaProduk" referrerpolicy="no-referrer" />
-                      <span v-else class="material-symbols-rounded">inventory_2</span>
-                    </button>
-                    <div class="kulakan-table-prod-info" @click="openDetailModal(row)">
-                      <div class="kulakan-table-prod-name">{{ row.namaProduk }}</div>
-                      <div v-if="row.namaKategori" class="kulakan-table-prod-cat">{{ row.namaKategori }}</div>
+        <!-- MODE 2: PER PESANAN -->
+        <div v-else class="kulakan-order-list">
+          <div
+            v-for="og in summary.orderGroups"
+            :key="og.orderKey"
+            class="kulakan-order-card"
+          >
+            <div class="kulakan-order-header">
+              <div class="kulakan-order-header-left">
+                <div class="kulakan-order-avatar" aria-hidden="true">
+                  <span class="material-symbols-rounded">receipt_long</span>
+                </div>
+
+                <button
+                  type="button"
+                  class="kulakan-product-toggle"
+                  @click="toggleOrderExpanded(og.orderKey)"
+                >
+                  <div class="kulakan-product-meta">
+                    <div class="kulakan-product-title-line">
+                      <span class="kulakan-order-buyer-name">{{ og.namaPemesan }}</span>
+                      <span
+                        class="kulakan-order-status-badge"
+                        :class="og.statusBucket === 'belum_diproses' ? 'is-belum' : 'is-telah'"
+                      >
+                        {{ og.namaStatusShopee }}
+                      </span>
+                    </div>
+                    <div class="kulakan-order-sub-line">
+                      <template v-if="og.orderSn">
+                        <code>{{ og.orderSn }}</code>
+                        <button
+                          type="button"
+                          class="kulakan-copy-sn-btn"
+                          title="Salin No. Pesanan"
+                          @click.stop="copyOrderSn(og.orderSn)"
+                        >
+                          <span class="material-symbols-rounded">content_copy</span>
+                        </button>
+                        <span>•</span>
+                      </template>
+                      <span><strong>{{ og.itemCount }}</strong> item</span>
                     </div>
                   </div>
-                </td>
-                <td>
-                  <div class="kulakan-variant-pills" style="cursor: pointer;" @click="openDetailModal(row)">
-                    <template v-if="row.physicalAttributes && row.physicalAttributes.length">
-                      <span
-                        v-for="attr in row.physicalAttributes"
-                        :key="attr.name + '-' + attr.value"
-                        class="kulakan-attr-pill"
-                      >
-                        <span class="kulakan-attr-name">{{ attr.name }}:</span>
-                        <strong>{{ attr.value }}</strong>
-                      </span>
-                    </template>
-                    <span v-else class="kulakan-attr-pill is-default">Standar</span>
-                  </div>
-                </td>
-                <td style="text-align: center;">
-                  <span class="kulakan-need-qty is-inline">{{ row.totalQty }} pcs</span>
-                </td>
-                <td style="text-align: center;">
-                  <button
-                    type="button"
-                    class="kulakan-table-order-btn"
-                    title="Lihat daftar pesanan terkait"
-                    @click="openDetailModal(row)"
-                  >
-                    <span>{{ row.orderCount }}</span>
-                  </button>
-                </td>
-                <td style="text-align: right;">
-                  <div class="kulakan-table-actions">
+                </button>
+              </div>
+
+              <div class="kulakan-product-right">
+                <span class="kulakan-total-badge">{{ og.totalQty }} pcs</span>
+                <button
+                  type="button"
+                  class="btn btn-kulakan-done btn-sm"
+                  :disabled="saving"
+                  @click="confirmMarkOrder(og)"
+                >
+                  <span class="material-symbols-rounded">check_circle</span>
+                  <span>{{ og.itemCount > 1 ? 'Kulak Pesanan Ini' : 'Sudah Dikulak' }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-icon"
+                  :title="isOrderCollapsed(og.orderKey) ? 'Tampilkan item pesanan' : 'Sembunyikan item pesanan'"
+                  @click="toggleOrderExpanded(og.orderKey)"
+                >
+                  <span class="material-symbols-rounded">
+                    {{ isOrderCollapsed(og.orderKey) ? 'expand_more' : 'expand_less' }}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div v-if="!isOrderCollapsed(og.orderKey)" class="kulakan-variant-list">
+              <div
+                v-for="item in og.items"
+                :key="og.orderKey + '::' + item.rowKey"
+                class="kulakan-variant-item"
+              >
+                <div class="kulakan-variant-main">
+                  <div class="kulakan-variant-left">
                     <button
                       type="button"
-                      class="btn btn-secondary btn-sm"
-                      title="Lihat detail"
-                      @click="openDetailModal(row)"
+                      class="kulakan-variant-thumb"
+                      :class="{ 'is-clickable': Boolean(item.imageUrl) }"
+                      :title="item.imageUrl ? 'Klik untuk memperbesar gambar' : 'Tidak ada gambar'"
+                      @click.stop="item.imageUrl && openLightbox(item.imageUrl, item.namaProduk, item.variantLabel)"
                     >
-                      <span class="material-symbols-rounded">open_in_new</span>
-                      <span>Detail</span>
+                      <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.namaProduk" referrerpolicy="no-referrer" />
+                      <span v-else class="material-symbols-rounded">inventory_2</span>
+                      <span v-if="item.imageUrl" class="kulakan-thumb-zoom">
+                        <span class="material-symbols-rounded">zoom_in</span>
+                      </span>
                     </button>
+
+                    <div
+                      class="kulakan-variant-info is-clickable"
+                      title="Klik untuk lihat detail kebutuhan varian ini"
+                      @click="openDetailModalByKey(item.rowKey)"
+                    >
+                      <div class="kulakan-order-item-prod-line">
+                        <span>{{ item.namaProduk }}</span>
+                        <span v-if="item.namaKategori" class="kulakan-cat-pill">{{ item.namaKategori }}</span>
+                      </div>
+
+                      <div class="kulakan-variant-pills">
+                        <template v-if="item.physicalAttributes && item.physicalAttributes.length">
+                          <span
+                            v-for="attr in item.physicalAttributes"
+                            :key="attr.name + '-' + attr.value"
+                            class="kulakan-attr-pill"
+                          >
+                            <span class="kulakan-attr-name">{{ attr.name }}:</span>
+                            <strong>{{ attr.value }}</strong>
+                          </span>
+                        </template>
+                        <span v-else class="kulakan-attr-pill is-default">
+                          <strong>Tanpa Varian / Standar</strong>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="kulakan-variant-actions">
+                    <div class="kulakan-need-box">
+                      <span class="kulakan-need-label">Perlu Kulak</span>
+                      <span class="kulakan-need-qty">{{ item.qty }} pcs</span>
+                    </div>
+
                     <button
+                      v-if="og.itemCount > 1"
                       type="button"
                       class="btn btn-kulakan-done btn-sm"
                       :disabled="saving"
-                      @click="confirmMarkVariant(row)"
+                      @click="confirmMarkOrderLine(og, item)"
                     >
                       <span class="material-symbols-rounded">check_circle</span>
                       <span>Sudah Dikulak</span>
                     </button>
                   </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -793,8 +850,9 @@ export default {
       kategoriFilter: '',
       produkFilter: '',
       sortBy: 'qty_desc',
-      viewMode: 'grouped',
+      viewMode: 'orders',
       collapsedProducts: {},
+      collapsedOrders: {},
       expandedHistories: {},
       detailModalRowKey: '',
       detailSelectedImage: '',
@@ -905,6 +963,7 @@ export default {
     getHistoryTypeLabel: function (type) {
       if (type === 'bulk_all') return 'Semua Pesanan';
       if (type === 'product') return 'Per Produk';
+      if (type === 'order') return 'Per Pesanan';
       if (type === 'item') return 'Per Item';
       return 'Per Varian';
     },
@@ -914,6 +973,14 @@ export default {
     toggleProductExpanded: function (productKey) {
       this.collapsedProducts = Object.assign({}, this.collapsedProducts, {
         [productKey]: !this.collapsedProducts[productKey]
+      });
+    },
+    isOrderCollapsed: function (orderKey) {
+      return Boolean(this.collapsedOrders[orderKey]);
+    },
+    toggleOrderExpanded: function (orderKey) {
+      this.collapsedOrders = Object.assign({}, this.collapsedOrders, {
+        [orderKey]: !this.collapsedOrders[orderKey]
       });
     },
     isHistoryExpanded: function (logId) {
@@ -928,6 +995,16 @@ export default {
       if (!row || !row.rowKey) return;
       this.detailModalRowKey = row.rowKey;
       this.detailSelectedImage = row.imageUrl || '';
+    },
+    openDetailModalByKey: function (rowKey) {
+      if (!rowKey) return;
+      var rows = this.summary.flatRows || [];
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].rowKey === rowKey) {
+          this.openDetailModal(rows[i]);
+          return;
+        }
+      }
     },
     closeDetailModal: function () {
       this.detailModalRowKey = '';
@@ -1032,6 +1109,61 @@ export default {
           self.$emit('mark-kulakan', {
             type: 'product',
             label: 'Semua Varian — ' + pg.namaProduk,
+            items: items
+          });
+        }
+      });
+    },
+    confirmMarkOrder: function (og) {
+      var self = this;
+      var items = Array.isArray(og.allRawEntries) ? og.allRawEntries : [];
+      if (!items.length) return;
+      this.$emit('confirm', {
+        title: 'Tandai Pesanan Sudah Dikulak?',
+        message:
+          'Tandai seluruh item pada pesanan ' +
+          og.namaPemesan +
+          (og.orderSn ? ' (' + og.orderSn + ')' : '') +
+          ' sebanyak ' +
+          og.totalQty +
+          ' pcs (' +
+          og.itemCount +
+          ' item) sebagai Sudah Dikulak?',
+        variant: 'success',
+        confirmText: og.itemCount > 1 ? 'Ya, Kulak Pesanan Ini' : 'Ya, Sudah Dikulak',
+        cancelText: 'Batal',
+        onConfirm: function () {
+          self.$emit('mark-kulakan', {
+            type: 'order',
+            label: 'Pesanan ' + og.namaPemesan + (og.orderSn ? ' (' + og.orderSn + ')' : ''),
+            items: items
+          });
+        }
+      });
+    },
+    confirmMarkOrderLine: function (og, item) {
+      var self = this;
+      var items = Array.isArray(item.rawEntries) ? item.rawEntries : [];
+      if (!items.length) return;
+      this.$emit('confirm', {
+        title: 'Tandai Item Pesanan Sudah Dikulak?',
+        message:
+          'Tandai pesanan ' +
+          og.namaPemesan +
+          ' — ' +
+          item.namaProduk +
+          ' (' +
+          item.variantLabel +
+          ') sebanyak ' +
+          item.qty +
+          ' pcs sebagai Sudah Dikulak?',
+        variant: 'success',
+        confirmText: 'Ya, Sudah Dikulak',
+        cancelText: 'Batal',
+        onConfirm: function () {
+          self.$emit('mark-kulakan', {
+            type: 'item',
+            label: og.namaPemesan + ' — ' + item.namaProduk + ' (' + item.variantShortLabel + ')',
             items: items
           });
         }
