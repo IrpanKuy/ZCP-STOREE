@@ -58,6 +58,14 @@ var API_SECRET = "";
 // atau 'https://partner.test-stable.shopeemobile.com' untuk Sandbox)
 var SHOPEE_HOST = "https://partner.shopeemobile.com";
 var SHOPEE_PERLU_DIKIRIM_STATUSES = ["READY_TO_SHIP", "PROCESSED"];
+var SHOPEE_TRACKED_ACTIVE_STATUSES = [
+  "READY_TO_SHIP",
+  "PROCESSED",
+  "RETRY_SHIP",
+  "SHIPPED",
+  "TO_CONFIRM_RECEIVE",
+  "IN_CANCEL",
+];
 var MAX_SHOPEE_TEMPLATES = 500;
 var SHOPEE_DEFAULT_OPTIONAL_FIELDS =
   "buyer_user_id,buyer_username,recipient_address,item_list,total_amount,shipping_carrier,pay_time,package_list,note,message_to_seller,ship_by_date,actual_shipping_fee,estimated_shipping_fee,payment_method,currency,cancel_reason,buyer_cancel_reason";
@@ -1566,10 +1574,14 @@ function fetchShopeeOrdersWithEscrow(options) {
       }
     }
     if (missingTracked.length) {
+      var includeEscrowForTracked =
+        opts.includeEscrowForTracked !== undefined
+          ? Boolean(opts.includeEscrowForTracked)
+          : includeEscrow;
       var extraTracked = fetchShopeeOrderDetailsBySns(missingTracked, {
         accessToken: accessToken,
         optionalFields: optionalFields,
-        includeEscrow: includeEscrow,
+        includeEscrow: includeEscrowForTracked,
       });
       trackedOrdersOut = trackedOrdersOut.concat(extraTracked.orders || []);
       var extraEscrowKeys = Object.keys(extraTracked.escrowMap || {});
@@ -3824,7 +3836,7 @@ function fsFindPesananByShopeeSns(orderSns) {
  * (`READY_TO_SHIP` atau `PROCESSED`) agar perubahan statusnya di Shopee dapat dilacak.
  */
 function fsFindTrackedPendingShopeeOrders(limitCount) {
-  var maxLimit = Math.min(300, Math.max(1, Number(limitCount) || 300));
+  var maxLimit = Math.min(500, Math.max(1, Number(limitCount) || 500));
   var res = fsRequest("post", ":runQuery", {
     structuredQuery: {
       from: [{ collectionId: "pesanan" }],
@@ -3834,10 +3846,9 @@ function fsFindTrackedPendingShopeeOrders(limitCount) {
           op: "IN",
           value: {
             arrayValue: {
-              values: [
-                { stringValue: "READY_TO_SHIP" },
-                { stringValue: "PROCESSED" },
-              ],
+              values: SHOPEE_TRACKED_ACTIVE_STATUSES.map(function (st) {
+                return { stringValue: st };
+              }),
             },
           },
         },
@@ -5384,8 +5395,10 @@ function syncShopeeOrdersToFirestore(options) {
       }
     }
 
-    // 1. Cari seluruh pesanan Shopee terlacak di Firestore yang masih berstatus READY_TO_SHIP / PROCESSED
-    var trackedOrders = fsFindTrackedPendingShopeeOrders(300);
+    // 1. Cari seluruh pesanan Shopee non-terminal terlacak di Firestore
+    // (READY_TO_SHIP, PROCESSED, RETRY_SHIP, SHIPPED, TO_CONFIRM_RECEIVE, IN_CANCEL)
+    // agar pesanan Dikirim otomatis berpindah ke Selesai / Dibatalkan / Pengembalian.
+    var trackedOrders = fsFindTrackedPendingShopeeOrders(500);
     var trackedBySn = {};
     for (var ti = 0; ti < trackedOrders.length; ti++) {
       var tDoc = trackedOrders[ti];
@@ -5935,7 +5948,11 @@ function syncShopeeOrdersToFirestore(options) {
           statusPatchMask.push("shopeeShipByDate");
         }
 
-        if (!existingOrderDoc.deadlineManualOverride) {
+        if (
+          !existingOrderDoc.deadlineManualOverride &&
+          !spIsShopeeShippedOrClosed(existingOrderDoc) &&
+          !spIsShopeeShippedOrClosed({ shopeeOrderStatus: upd.newStatus })
+        ) {
           var updDays = spResolveOrderDeadlineDays(
             existingOrderDoc,
             kategoriList,

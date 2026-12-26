@@ -2204,10 +2204,17 @@ export const ZcpPesananService = {
 
   findTrackedPendingShopeeOrders: async function (limitCount) {
     var db = getDbOrThrow();
-    var cap = Math.max(1, parseInt(limitCount, 10) || 300);
+    var cap = Math.max(1, parseInt(limitCount, 10) || 500);
     var snap = await db
       .collection(PESANAN_COLLECTION)
-      .where('shopeeOrderStatus', 'in', ['READY_TO_SHIP', 'PROCESSED'])
+      .where('shopeeOrderStatus', 'in', [
+        'READY_TO_SHIP',
+        'PROCESSED',
+        'RETRY_SHIP',
+        'SHIPPED',
+        'TO_CONFIRM_RECEIVE',
+        'IN_CANCEL'
+      ])
       .limit(cap)
       .get();
     return (snap && snap.docs ? snap.docs : []).map(mapPesananDoc);

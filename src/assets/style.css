@@ -10767,3 +10767,235 @@ textarea {
     justify-content: flex-end;
   }
 }
+
+/* ============================================================================
+   PROFIT SHOPEE TABLE & COLLAPSIBLE ORDER ITEMS DRAWER
+   ============================================================================ */
+.profit-table .profit-num-col {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.profit-main-row.is-expanded td {
+  background: var(--bg-hover);
+  border-bottom-color: transparent;
+}
+
+.profit-order-cell {
+  min-width: 260px;
+}
+
+.profit-order-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.profit-order-buyer {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.profit-order-meta {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.profit-order-sn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.profit-order-toggle-row {
+  margin-top: 7px;
+}
+
+.profit-items-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.profit-items-toggle-btn .material-symbols-rounded {
+  font-size: 16px;
+}
+
+.profit-items-toggle-btn:hover {
+  border-color: var(--shopee-accent-border, rgba(238, 77, 45, 0.35));
+  color: var(--shopee-accent, #ee4d2d);
+  background: var(--shopee-accent-soft, rgba(238, 77, 45, 0.08));
+}
+
+.profit-items-toggle-btn.is-expanded {
+  border-color: var(--shopee-accent-border, rgba(238, 77, 45, 0.35));
+  color: var(--shopee-accent, #ee4d2d);
+  background: var(--shopee-accent-soft, rgba(238, 77, 45, 0.08));
+}
+
+.profit-detail-row td.profit-detail-cell {
+  padding: 0 18px 16px;
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.profit-order-items-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.profit-order-items-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.profit-order-items-title .material-symbols-rounded {
+  font-size: 16px;
+  color: var(--shopee-accent, #ee4d2d);
+}
+
+.profit-order-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profit-order-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-page);
+}
+
+.profit-item-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.profit-item-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profit-item-info {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.profit-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.profit-item-variant {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.profit-item-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.profit-item-qty {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(37, 99, 235, 0.1);
+  color: #2563eb;
+  white-space: nowrap;
+}
+
+.profit-item-hpp {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.profit-item-hpp-warn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .profit-table .profit-num-col {
+    text-align: left;
+  }
+
+  .profit-detail-row {
+    display: block;
+    padding: 0 !important;
+    border-top: none !important;
+  }
+
+  .profit-detail-row td.profit-detail-cell {
+    display: block;
+    padding: 0 10px 12px;
+  }
+
+  .profit-detail-row td.profit-detail-cell::before {
+    content: none;
+    display: none;
+  }
+
+  .profit-item-metrics {
+    margin-left: 0;
+    width: 100%;
+  }
+}

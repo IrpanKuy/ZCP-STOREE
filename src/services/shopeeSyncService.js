@@ -26,7 +26,8 @@ import {
   matchMasterProduk,
   matchTemplateSisi,
   calculateShopeeFinancialAndProfit,
-  recalculateOrderProfitFromMasters
+  recalculateOrderProfitFromMasters,
+  isShopeeOrderShippedOrClosed
 } from './shopeeMatchingUtils.js';
 
 var DEFAULT_ORDER_STATUSES = ['READY_TO_SHIP', 'PROCESSED'];
@@ -433,10 +434,11 @@ async function runClientFallbackSync(options) {
       ? Math.max(nowSec - 15 * 24 * 60 * 60 + 60, syncState.lastSyncTimeSec - 300)
       : nowSec - daysBack * 24 * 60 * 60;
 
-  // Req #1: Ambil daftar pesanan Shopee yang masih terlacak READY_TO_SHIP / PROCESSED di Firestore
+  // Ambil daftar pesanan Shopee non-terminal terlacak di Firestore agar perubahan
+  // (termasuk SHIPPED -> TO_CONFIRM_RECEIVE / COMPLETED / CANCELLED / TO_RETURN) ikut tersinkron
   var trackedPendingOrders = [];
   try {
-    trackedPendingOrders = await ZcpPesananService.findTrackedPendingShopeeOrders(300);
+    trackedPendingOrders = await ZcpPesananService.findTrackedPendingShopeeOrders(500);
   } catch (trackErr) {
     trackedPendingOrders = [];
   }
@@ -461,7 +463,8 @@ async function runClientFallbackSync(options) {
     maxPages: useAllTime ? 20 : 5,
     orderStatuses: targetStatuses,
     trackedOrderSns: trackedSns,
-    includeEscrow: true
+    includeEscrow: true,
+    includeEscrowForTracked: false
   });
 
   var orders = Array.isArray(fetched && fetched.orders) ? fetched.orders : [];
@@ -492,7 +495,7 @@ async function runClientFallbackSync(options) {
     try {
       var trackedExtra = await ZcpShopeeGatewayService.fetchOrdersWithEscrow({
         orderSnList: missingTrackedSns,
-        includeEscrow: true
+        includeEscrow: false
       });
       var extraOrders = Array.isArray(trackedExtra && trackedExtra.orders)
         ? trackedExtra.orders
@@ -539,6 +542,38 @@ async function runClientFallbackSync(options) {
         latestOrder: latestTracked,
         nextCode: nextCode
       });
+    }
+  }
+
+  // Ambil escrow terbaru HANYA untuk pesanan terlacak yang statusnya berubah ke SHIPPED / TO_CONFIRM_RECEIVE / COMPLETED
+  var escrowRefreshSns = [];
+  var seenEscrowRefresh = {};
+  for (var erIdx = 0; erIdx < trackedStatusUpdates.length; erIdx++) {
+    var erUpd = trackedStatusUpdates[erIdx];
+    var erSn = String((erUpd.existing && erUpd.existing.shopeeOrderSn) || '').trim();
+    if (
+      erSn &&
+      !seenEscrowRefresh[erSn] &&
+      !escrowMap[erSn] &&
+      (erUpd.nextCode === 'COMPLETED' ||
+        erUpd.nextCode === 'SHIPPED' ||
+        erUpd.nextCode === 'TO_CONFIRM_RECEIVE')
+    ) {
+      seenEscrowRefresh[erSn] = true;
+      escrowRefreshSns.push(erSn);
+    }
+  }
+  if (escrowRefreshSns.length > 0 && typeof ZcpShopeeGatewayService.fetchEscrowBatch === 'function') {
+    for (var escStart = 0; escStart < escrowRefreshSns.length; escStart += 50) {
+      var escChunk = escrowRefreshSns.slice(escStart, escStart + 50);
+      try {
+        var escRes = await ZcpShopeeGatewayService.fetchEscrowBatch(escChunk);
+        if (escRes && escRes.escrowMap) {
+          escrowMap = Object.assign(escrowMap, escRes.escrowMap);
+        }
+      } catch (escRefreshErr) {
+        // Lanjutkan update status meskipun escrow gagal di-refresh sebagian
+      }
     }
   }
 
@@ -671,7 +706,11 @@ async function runClientFallbackSync(options) {
     if (Number(latOrd.ship_by_date) > 0 && Number(exOrd.shopeeShipByDate || 0) !== Number(latOrd.ship_by_date)) {
       patch.shopeeShipByDate = Number(latOrd.ship_by_date);
     }
-    if (!exOrd.deadlineManualOverride) {
+    if (
+      !exOrd.deadlineManualOverride &&
+      !isShopeeOrderShippedOrClosed(exOrd) &&
+      !isShopeeOrderShippedOrClosed({ shopeeOrderStatus: latCode })
+    ) {
       var updDays = ZcpPesananService.resolveOrderDeadlineDays
         ? ZcpPesananService.resolveOrderDeadlineDays(exOrd, masterCache.kategoriList, 7)
         : 7;

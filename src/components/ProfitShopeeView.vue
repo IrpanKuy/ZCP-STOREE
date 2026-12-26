@@ -36,22 +36,19 @@
       </div>
     </div>
 
-    <div class="kpi-card kpi-amber">
+    <div class="kpi-card kpi-teal">
       <div class="kpi-top">
         <div>
-          <div class="kpi-label">Total HPP / Modal Produk</div>
-          <div class="kpi-value" style="font-size: 21px;">{{ formatRupiah(summaryMetrics.totalHppAndExtra) }}</div>
+          <div class="kpi-label">Total Dana Cair</div>
+          <div class="kpi-value" style="font-size: 21px;">{{ formatRupiah(summaryMetrics.totalEscrow) }}</div>
         </div>
         <div class="kpi-icon-box">
-          <span class="material-symbols-rounded">inventory_2</span>
+          <span class="material-symbols-rounded">account_balance_wallet</span>
         </div>
       </div>
       <div class="kpi-divider"></div>
       <div class="kpi-footer">
-        <span v-if="summaryMetrics.missingHppCount > 0" style="color: var(--accent-warning); font-weight: 600;">
-          {{ summaryMetrics.missingHppCount }} pesanan belum ada HPP
-        </span>
-        <span v-else>Semua pesanan memiliki HPP dari Master</span>
+        {{ summaryMetrics.escrowPercent }}% dari omzet bruto &bull; {{ summaryMetrics.finalEscrowCount }} escrow final
       </div>
     </div>
 
@@ -73,7 +70,10 @@
       </div>
       <div class="kpi-divider"></div>
       <div class="kpi-footer">
-        Dana Cair {{ formatRupiah(summaryMetrics.totalEscrow) }} &bull; Margin {{ summaryMetrics.avgMarginPercent }}%
+        Margin {{ summaryMetrics.avgMarginPercent }}% &bull; HPP {{ formatRupiah(summaryMetrics.totalHppAndExtra) }}
+        <span v-if="summaryMetrics.missingHppCount > 0" style="color: var(--accent-warning); font-weight: 600;">
+          ({{ summaryMetrics.missingHppCount }} blm HPP)
+        </span>
       </div>
     </div>
   </div>
@@ -274,94 +274,155 @@
     </div>
 
     <div v-else class="table-container">
-      <table class="data-table responsive-table">
+      <table class="data-table responsive-table profit-table">
         <thead>
           <tr>
             <th class="col-no">No</th>
-            <th>Order SN &amp; Tanggal</th>
-            <th>Pemesan &amp; Produk</th>
-            <th>Status &amp; Dana</th>
-            <th>Omzet Bruto</th>
-            <th>Potongan Shopee</th>
-            <th>Dana Cair</th>
-            <th>HPP + Tambahan</th>
-            <th>Total Profit</th>
+            <th style="min-width: 270px;">Pesanan &amp; Status</th>
+            <th class="profit-num-col">Omzet Bruto</th>
+            <th class="profit-num-col">Potongan</th>
+            <th class="profit-num-col">Dana Cair</th>
+            <th class="profit-num-col">HPP + Tamb.</th>
+            <th class="profit-num-col">Total Profit</th>
             <th class="col-actions">Aksi</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(order, index) in paginatedOrders" :key="order.id">
-            <td class="col-no" data-label="No">
-              {{ (localPageSize === 'all' ? 0 : (currentPage - 1) * Number(localPageSize)) + index + 1 }}
-            </td>
-            <td data-label="Order SN & Tanggal">
-              <div style="font-weight: 700; font-size: 13px;">{{ order.shopeeOrderSn || '-' }}</div>
-              <div class="form-hint" style="margin-top: 2px;">{{ formatOrderDateTime(order) }}</div>
-            </td>
-            <td data-label="Pemesan & Produk">
-              <div style="font-weight: 600;">{{ order.namaPemesan }}</div>
-              <div
-                v-for="(it, idx) in getOrderProdukItems(order)"
-                :key="it.itemId || idx"
-                class="form-hint"
-                style="margin-top: 2px;"
-              >
-                {{ it.namaProduk }}
-                <template v-if="it.namaTemplateSisi">({{ it.namaTemplateSisi }})</template>
-                &times; {{ it.jumlahProduk }} pcs
-              </div>
-            </td>
-            <td data-label="Status & Dana">
-              <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">
-                <span class="shopee-status-badge">
-                  {{ order.namaStatusShopee || order.shopeeOrderStatus || 'Shopee' }}
+          <template v-for="(order, index) in paginatedOrders" :key="order.id">
+            <tr
+              class="profit-main-row"
+              :class="{ 'is-expanded': isOrderExpanded(order.id) }"
+            >
+              <td class="col-no" data-label="No">
+                {{ (localPageSize === 'all' ? 0 : (currentPage - 1) * Number(localPageSize)) + index + 1 }}
+              </td>
+              <td class="profit-order-cell" data-label="Pesanan & Status">
+                <div class="profit-order-top">
+                  <span class="profit-order-buyer">{{ order.namaPemesan || 'Tanpa Nama' }}</span>
+                  <span class="shopee-status-badge">
+                    {{ resolveOrderStatusLabel(order) || 'Shopee' }}
+                  </span>
+                  <span
+                    class="status-badge"
+                    :class="getEscrowBadgeClass(order)"
+                    style="font-size: 11px;"
+                  >
+                    {{ getEscrowStatusLabel(order) }}
+                  </span>
+                </div>
+                <div class="profit-order-meta">
+                  <span class="profit-order-sn">{{ order.shopeeOrderSn || '-' }}</span>
+                  <span>&bull;</span>
+                  <span>{{ formatOrderDateTime(order) }}</span>
+                </div>
+                <div class="profit-order-toggle-row">
+                  <button
+                    type="button"
+                    class="profit-items-toggle-btn"
+                    :class="{ 'is-expanded': isOrderExpanded(order.id) }"
+                    :aria-expanded="isOrderExpanded(order.id)"
+                    @click="toggleOrderExpanded(order.id)"
+                  >
+                    <span class="material-symbols-rounded">
+                      {{ isOrderExpanded(order.id) ? 'expand_less' : 'expand_more' }}
+                    </span>
+                    <span>
+                      {{ isOrderExpanded(order.id) ? 'Sembunyikan Pesanan' : 'Lihat Pesanan' }}
+                      ({{ getOrderProdukItems(order).length }} produk &bull; {{ getOrderTotalQty(order) }} pcs)
+                    </span>
+                  </button>
+                </div>
+              </td>
+              <td class="profit-num-col" data-label="Omzet Bruto">
+                <span style="font-weight: 600;">{{ formatRupiah(getFin(order).grossSales) }}</span>
+              </td>
+              <td class="profit-num-col" data-label="Potongan">
+                <span style="color: var(--accent-danger); font-weight: 600;">
+                  -{{ formatRupiah(getFin(order).totalShopeeDeductions) }}
                 </span>
-                <span
-                  class="status-badge"
-                  :class="getEscrowBadgeClass(order)"
-                  style="font-size: 11px;"
+              </td>
+              <td class="profit-num-col" data-label="Dana Cair">
+                <span style="font-weight: 700;">{{ formatRupiah(getFin(order).escrowAmount) }}</span>
+              </td>
+              <td class="profit-num-col" data-label="HPP + Tamb.">
+                <div>{{ formatRupiah(getTotalCost(order)) }}</div>
+                <div v-if="getProfit(order).hasMissingHpp" style="color: var(--accent-warning); font-size: 11px; font-weight: 600;">
+                  HPP belum diisi
+                </div>
+              </td>
+              <td class="profit-num-col" data-label="Total Profit">
+                <div
+                  style="font-weight: 800; font-size: 13.5px;"
+                  :style="{ color: getProfit(order).totalProfit >= 0 ? 'var(--accent-success)' : 'var(--accent-danger)' }"
                 >
-                  {{ getEscrowStatusLabel(order) }}
-                </span>
-              </div>
-            </td>
-            <td data-label="Omzet Bruto" style="white-space: nowrap; font-weight: 600;">
-              {{ formatRupiah(getFin(order).grossSales) }}
-            </td>
-            <td data-label="Potongan Shopee" style="white-space: nowrap; color: var(--accent-danger); font-weight: 600;">
-              -{{ formatRupiah(getFin(order).totalShopeeDeductions) }}
-            </td>
-            <td data-label="Dana Cair" style="white-space: nowrap; font-weight: 700;">
-              {{ formatRupiah(getFin(order).escrowAmount) }}
-            </td>
-            <td data-label="HPP + Tambahan" style="white-space: nowrap;">
-              <div>{{ formatRupiah(getTotalCost(order)) }}</div>
-              <div v-if="getProfit(order).hasMissingHpp" style="color: var(--accent-warning); font-size: 11px; font-weight: 600;">
-                HPP belum diisi
-              </div>
-            </td>
-            <td data-label="Total Profit" style="white-space: nowrap;">
-              <div
-                style="font-weight: 800; font-size: 13.5px;"
-                :style="{ color: getProfit(order).totalProfit >= 0 ? 'var(--accent-success)' : 'var(--accent-danger)' }"
-              >
-                {{ formatRupiah(getProfit(order).totalProfit) }}
-              </div>
-              <div class="form-hint" style="margin-top: 1px;">
-                Margin {{ getProfit(order).marginPercent }}%
-              </div>
-            </td>
-            <td class="col-actions" data-label="Aksi">
-              <button
-                type="button"
-                class="btn btn-secondary btn-sm"
-                @click="openDetailModal(order)"
-              >
-                <span class="material-symbols-rounded" style="font-size: 16px;">receipt_long</span>
-                <span>Rincian</span>
-              </button>
-            </td>
-          </tr>
+                  {{ formatRupiah(getProfit(order).totalProfit) }}
+                </div>
+                <div class="form-hint" style="margin-top: 1px;">
+                  Margin {{ getProfit(order).marginPercent }}%
+                </div>
+              </td>
+              <td class="col-actions" data-label="Aksi">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  @click="openDetailModal(order)"
+                >
+                  <span class="material-symbols-rounded" style="font-size: 16px;">receipt_long</span>
+                  <span>Rincian</span>
+                </button>
+              </td>
+            </tr>
+
+            <!-- Data Pesanan di Bawah (Default Hide, Bisa Di-Show) -->
+            <tr v-if="isOrderExpanded(order.id)" class="profit-detail-row">
+              <td colspan="8" class="profit-detail-cell">
+                <div class="profit-order-items-box">
+                  <div class="profit-order-items-title">
+                    <span class="material-symbols-rounded">shopping_bag</span>
+                    <span>Data Pesanan ({{ getOrderProdukItems(order).length }} produk &bull; {{ getOrderTotalQty(order) }} pcs)</span>
+                  </div>
+                  <div class="profit-order-items-list">
+                    <div
+                      v-for="(it, idx) in getOrderProdukItems(order)"
+                      :key="it.itemId || idx"
+                      class="profit-order-item"
+                    >
+                      <div class="profit-item-thumb">
+                        <img
+                          v-if="resolveItemImage(it)"
+                          :src="resolveItemImage(it)"
+                          :alt="it.namaProduk || 'Produk'"
+                          loading="lazy"
+                          referrerpolicy="no-referrer"
+                          @error="markImageBroken(resolveItemImage(it))"
+                        />
+                        <span v-else class="material-symbols-rounded">inventory_2</span>
+                      </div>
+
+                      <div class="profit-item-info">
+                        <div class="profit-item-name">{{ it.namaProduk || 'Produk Tanpa Nama' }}</div>
+                        <div v-if="it.namaTemplateSisi || it.shopeeModelName" class="profit-item-variant">
+                          <span>Variasi:</span>
+                          <strong>{{ it.namaTemplateSisi || it.shopeeModelName }}</strong>
+                        </div>
+                      </div>
+
+                      <div class="profit-item-metrics">
+                        <span class="profit-item-qty">{{ it.jumlahProduk }} pcs</span>
+                        <span v-if="Number(it.hppPerPcs) > 0" class="profit-item-hpp">
+                          @ {{ formatRupiah(it.hppPerPcs) }} &bull; Subtotal HPP:
+                          <strong>{{ formatRupiah((Number(it.jumlahProduk) || 0) * (Number(it.hppPerPcs) || 0)) }}</strong>
+                        </span>
+                        <span v-else class="profit-item-hpp-warn">
+                          HPP belum diisi
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -641,7 +702,7 @@ export default {
     var today = new Date();
     var todayYmd = toLocalYmd(today);
     return {
-      timeFilterMode: 'all',
+      timeFilterMode: 'month',
       filterDay: todayYmd,
       filterWeek: getCurrentIsoWeek(),
       filterMonth: today.getFullYear() + '-' + pad2(today.getMonth() + 1),
@@ -650,6 +711,8 @@ export default {
       searchQuery: '',
       escrowFilter: '',
       statusTab: DEFAULT_PROFIT_STATUS_KEY,
+      expandedOrderIds: {},
+      brokenImages: {},
       currentPage: 1,
       localPageSize: this.defaultPageSize,
       recalculatingHpp: false,
@@ -719,7 +782,16 @@ export default {
       if (this.timeFilterMode === 'all') return 'Semua Waktu';
       if (this.timeFilterMode === 'day') return 'Tanggal ' + (this.filterDay || '-');
       if (this.timeFilterMode === 'week') return 'Minggu ' + (this.filterWeek || '-');
-      if (this.timeFilterMode === 'month') return 'Bulan ' + (this.filterMonth || '-');
+      if (this.timeFilterMode === 'month') {
+        var mp = String(this.filterMonth || '').split('-');
+        if (mp.length === 2) {
+          var monthDate = new Date(Number(mp[0]), Number(mp[1]) - 1, 1);
+          if (!isNaN(monthDate.getTime())) {
+            return monthDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+          }
+        }
+        return 'Bulan ' + (this.filterMonth || '-');
+      }
       return (this.filterRangeStart || '...') + ' s/d ' + (this.filterRangeEnd || '...');
     },
     statusTabs: function () {
@@ -833,6 +905,7 @@ export default {
       var validOrderCount = 0;
       var totalPcs = 0;
       var missingHppCount = 0;
+      var finalEscrowCount = 0;
 
       var self = this;
       this.filteredOrders.forEach(function (order) {
@@ -848,12 +921,15 @@ export default {
         totalHppAndExtra += (Number(prof.totalHpp) || 0) + (Number(prof.biayaTambahan) || 0);
         totalProfit += Number(prof.totalProfit) || 0;
         if (prof.hasMissingHpp) missingHppCount += 1;
+        if (fin.escrowStatus === 'final') finalEscrowCount += 1;
       });
 
       var avgDeductionPercent =
         totalGrossSales > 0 ? Math.round((totalShopeeDeductions / totalGrossSales) * 1000) / 10 : 0;
       var avgMarginPercent =
         totalGrossSales > 0 ? Math.round((totalProfit / totalGrossSales) * 1000) / 10 : 0;
+      var escrowPercent =
+        totalGrossSales > 0 ? Math.round((totalEscrow / totalGrossSales) * 1000) / 10 : 0;
 
       return {
         totalGrossSales: Math.round(totalGrossSales),
@@ -864,6 +940,8 @@ export default {
         validOrderCount: validOrderCount,
         totalPcs: totalPcs,
         missingHppCount: missingHppCount,
+        finalEscrowCount: finalEscrowCount,
+        escrowPercent: escrowPercent,
         avgDeductionPercent: avgDeductionPercent,
         avgMarginPercent: avgMarginPercent
       };
@@ -877,6 +955,78 @@ export default {
     }
   },
   methods: {
+    isOrderExpanded: function (orderId) {
+      return Boolean(orderId && this.expandedOrderIds[orderId]);
+    },
+    toggleOrderExpanded: function (orderId) {
+      if (!orderId) return;
+      this.expandedOrderIds = Object.assign({}, this.expandedOrderIds, {
+        [orderId]: !this.expandedOrderIds[orderId]
+      });
+    },
+    getOrderTotalQty: function (order) {
+      return ZcpPesananService.getOrderTotalQty(order);
+    },
+    markImageBroken: function (url) {
+      var clean = String(url || '').trim();
+      if (!clean || this.brokenImages[clean]) return;
+      this.brokenImages = Object.assign({}, this.brokenImages, {
+        [clean]: true
+      });
+    },
+    resolveItemImage: function (item) {
+      if (!item) return '';
+      var candidates = [];
+      if (item.imageUrl && String(item.imageUrl).trim()) {
+        candidates.push(String(item.imageUrl).trim());
+      }
+      var list = Array.isArray(this.produkList) ? this.produkList : [];
+      var itemNameLow = String(item.namaProduk || '').trim().toLowerCase();
+      var matchedProd = null;
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        if (!p) continue;
+        if (
+          (item.produkId && p.id === item.produkId) ||
+          (itemNameLow && p.namaProduk && String(p.namaProduk).trim().toLowerCase() === itemNameLow)
+        ) {
+          matchedProd = p;
+          break;
+        }
+      }
+      if (matchedProd) {
+        var tpls = Array.isArray(matchedProd.templateSisi) ? matchedProd.templateSisi : [];
+        var tplNameLow = String(item.namaTemplateSisi || item.shopeeModelName || '').trim().toLowerCase();
+        for (var t = 0; t < tpls.length; t++) {
+          var tpl = tpls[t];
+          if (!tpl || !tpl.imageUrl) continue;
+          if (
+            (item.templateSisiId && tpl.id === item.templateSisiId) ||
+            (tplNameLow && tpl.namaTemplate && String(tpl.namaTemplate).trim().toLowerCase() === tplNameLow)
+          ) {
+            candidates.push(String(tpl.imageUrl).trim());
+            break;
+          }
+        }
+        if (matchedProd.imageUrl && String(matchedProd.imageUrl).trim()) {
+          candidates.push(String(matchedProd.imageUrl).trim());
+        }
+        if (Array.isArray(matchedProd.images) && matchedProd.images.length) {
+          for (var im = 0; im < matchedProd.images.length; im++) {
+            if (matchedProd.images[im] && String(matchedProd.images[im]).trim()) {
+              candidates.push(String(matchedProd.images[im]).trim());
+              break;
+            }
+          }
+        }
+      }
+      for (var c = 0; c < candidates.length; c++) {
+        if (candidates[c] && !this.brokenImages[candidates[c]]) {
+          return candidates[c];
+        }
+      }
+      return '';
+    },
     resolveOrderStatusLabel: function (order) {
       if (!order) return '';
       var direct = String(order.namaStatusShopee || '').trim();
