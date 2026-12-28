@@ -10999,3 +10999,816 @@ textarea {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   SHOPEE-STYLE VARIATION MATRIX (ROWSPAN) & HARGA SHOPEE VIEW
+   ========================================================================== */
+.shopee-matrix-table.is-shopee-grid {
+  border-collapse: collapse;
+}
+
+.shopee-matrix-table.is-shopee-grid thead th {
+  border-right: 1px solid var(--border-color);
+  vertical-align: middle;
+}
+
+.shopee-matrix-table.is-shopee-grid thead th:last-child {
+  border-right: none;
+}
+
+.shopee-matrix-table.is-shopee-grid tbody td {
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  vertical-align: middle;
+}
+
+.shopee-matrix-table.is-shopee-grid tbody td:last-child {
+  border-right: none;
+}
+
+.shopee-matrix-table.is-shopee-grid tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.shopee-matrix-table tbody td.shopee-matrix-var1-span {
+  text-align: center;
+  vertical-align: middle;
+  background: var(--bg-surface);
+  padding: 12px 10px;
+}
+
+.shopee-matrix-var1-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.shopee-matrix-var1-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.shopee-matrix-var1-thumb-placeholder {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface-2);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shopee-matrix-table tbody td.shopee-matrix-var2-cell {
+  text-align: center;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.shopee-matrix-price-wrap {
+  max-width: 155px;
+}
+
+.shopee-matrix-price-wrap .input-prefix-label {
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.shopee-promo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 35%, transparent);
+  white-space: nowrap;
+}
+
+/* Harga Shopee View */
+.harga-shopee-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.harga-shopee-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.harga-shopee-sync-sub {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.harga-shopee-toolbar-card {
+  overflow: visible;
+}
+
+.harga-shopee-toolbar {
+  border-bottom: 1px solid var(--border-color);
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.harga-shopee-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 480px;
+  justify-content: flex-end;
+}
+
+.harga-shopee-search {
+  flex: 1 1 260px;
+  min-width: 240px;
+  max-width: 340px;
+}
+
+.harga-shopee-filters .filter-select {
+  width: auto;
+  min-width: 150px;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-fee-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+
+.harga-shopee-fee-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-info-soft);
+  color: var(--accent-info);
+}
+
+.harga-shopee-product-sub .form-select {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-quickbar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.harga-shopee-quick-select {
+  width: auto;
+  min-width: 155px;
+  max-width: 220px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-quick-mode {
+  width: auto;
+  min-width: 170px;
+  max-width: 205px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-quick-round {
+  width: auto;
+  min-width: 120px;
+  max-width: 145px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-quick-input-wrap {
+  width: 135px;
+  flex: 0 0 135px;
+  height: 34px;
+}
+
+.harga-shopee-quick-input-wrap .input-prefix-label {
+  padding: 0 9px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.harga-shopee-quick-input-wrap .form-control {
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+}
+
+/* Simulasi Harga & Margin Cell */
+.harga-shopee-sim-cell {
+  vertical-align: top;
+}
+
+.harga-shopee-net-line {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.harga-shopee-net-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.harga-shopee-net-badge.is-ok {
+  background: var(--accent-success-soft);
+  color: var(--accent-success);
+}
+
+.harga-shopee-net-badge.is-thin {
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+}
+
+.harga-shopee-net-badge.is-loss {
+  background: var(--accent-danger-soft);
+  color: var(--accent-danger);
+}
+
+.harga-shopee-net-badge.is-neutral {
+  background: var(--bg-surface-2);
+  color: var(--text-secondary);
+}
+
+.harga-shopee-net-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.harga-shopee-sim-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.harga-shopee-sim-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+  white-space: nowrap;
+}
+
+.harga-shopee-sim-chip:hover:not(:disabled) {
+  border-color: var(--accent-info);
+  background: var(--accent-info-soft);
+}
+
+.harga-shopee-sim-chip.is-selected {
+  border-color: var(--accent-primary);
+  background: var(--accent-info-soft);
+  box-shadow: 0 0 0 1px var(--accent-info);
+}
+
+.harga-shopee-sim-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.harga-shopee-sim-chip .sim-pct {
+  font-weight: 800;
+  color: var(--accent-info);
+}
+
+.harga-shopee-sim-chip .sim-price {
+  font-weight: 600;
+}
+
+.harga-shopee-custom-sim-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.harga-shopee-custom-sim-input {
+  width: 108px;
+  flex: 0 0 108px;
+  height: 29px;
+}
+
+.harga-shopee-custom-sim-input .input-prefix-label {
+  padding: 0 7px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.harga-shopee-custom-sim-input .form-control {
+  min-width: 0;
+  width: 100%;
+  min-height: 29px;
+  height: 29px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+}
+
+.harga-shopee-custom-sim-btn {
+  min-height: 29px;
+  height: 29px;
+  padding: 0 9px;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.harga-shopee-custom-preview {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-info);
+  white-space: nowrap;
+}
+
+.harga-shopee-custom-preview.is-err {
+  color: var(--accent-danger);
+}
+
+.fee-sim-presets-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.fee-sim-presets-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.fee-sim-preset-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fee-sim-presets-list {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.fee-sim-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--accent-info-soft);
+  color: var(--accent-info);
+  border: 1px solid color-mix(in srgb, var(--accent-info) 35%, transparent);
+}
+
+.fee-sim-preset-del {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.fee-sim-preset-del:hover {
+  opacity: 1;
+  color: var(--accent-danger);
+}
+
+/* Modal Pengaturan Potongan */
+.fee-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fee-modal-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 130px 140px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.fee-modal-row.is-disabled {
+  opacity: 0.58;
+}
+
+.fee-modal-check {
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
+  accent-color: var(--accent-primary);
+}
+
+.fee-modal-name,
+.fee-modal-type {
+  min-height: 36px;
+  height: 36px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.fee-modal-value {
+  height: 36px;
+}
+
+.fee-modal-value .input-prefix-label {
+  padding: 0 9px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.fee-modal-value .form-control {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  height: 36px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+
+.fee-modal-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.fee-modal-preview {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.fee-modal-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.fee-modal-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fee-modal-preview-card {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.modal-card.is-fee-modal,
+.modal-card.is-confirm-price-modal {
+  width: min(820px, 95vw);
+  max-width: min(820px, 95vw);
+}
+
+.modal-card.is-recent-orders-modal {
+  width: min(1240px, 95vw);
+  max-width: min(1240px, 95vw);
+}
+
+/* Modal 30 Pesanan Terakhir */
+.recent-orders-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.recent-orders-kpi-card {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.recent-orders-kpi-val {
+  font-size: 19px;
+  font-weight: 700;
+  margin-top: 4px;
+  letter-spacing: -0.02em;
+}
+
+.recent-orders-table-wrap {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  width: 100%;
+}
+
+.recent-orders-table {
+  width: 100%;
+}
+
+.recent-orders-table thead th {
+  white-space: nowrap;
+  padding: 10px 10px;
+}
+
+.recent-orders-table tbody td {
+  padding: 10px 10px;
+}
+
+.harga-shopee-commit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  background: color-mix(in srgb, var(--accent-warning-soft) 65%, var(--bg-surface));
+}
+
+.harga-shopee-product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.harga-shopee-product-card {
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.harga-shopee-product-card.is-dirty {
+  border-color: var(--accent-warning);
+}
+
+.harga-shopee-product-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+
+.harga-shopee-product-head:hover {
+  background: var(--bg-surface-2);
+}
+
+.harga-shopee-product-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.harga-shopee-row-check {
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
+  accent-color: var(--accent-primary);
+}
+
+.harga-shopee-product-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.harga-shopee-product-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.harga-shopee-product-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.harga-shopee-product-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.harga-shopee-product-body {
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.harga-shopee-quickbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.shopee-matrix-table tbody tr.is-dirty-row td:not(.shopee-matrix-var1-span) {
+  background: color-mix(in srgb, var(--accent-warning-soft) 50%, var(--bg-surface));
+}
+
+.shopee-matrix-table tbody tr.is-below-hpp-row td:not(.shopee-matrix-var1-span) {
+  background: color-mix(in srgb, var(--accent-danger-soft) 55%, var(--bg-surface));
+}
+
+.harga-shopee-diff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.harga-shopee-diff-badge.is-up {
+  background: var(--accent-success-soft);
+  color: var(--accent-success);
+}
+
+.harga-shopee-diff-badge.is-down {
+  background: var(--accent-danger-soft);
+  color: var(--accent-danger);
+}
+
+.harga-shopee-confirm-group {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: var(--bg-surface-2);
+}
+
+.harga-shopee-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.harga-shopee-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.harga-shopee-confirm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
+.harga-shopee-confirm-item.is-below-hpp {
+  border-color: color-mix(in srgb, var(--accent-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-danger-soft) 45%, var(--bg-surface));
+}
+
+.harga-shopee-progress-box {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+  margin-bottom: 12px;
+}
+
+.harga-shopee-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.harga-shopee-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  transition: width 0.25s ease;
+}
+
+@media (max-width: 1024px) {
+  .harga-shopee-kpi-grid,
+  .recent-orders-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fee-modal-preview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .harga-shopee-kpi-grid,
+  .recent-orders-kpi-grid,
+  .fee-modal-options,
+  .fee-modal-preview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .fee-modal-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .harga-shopee-confirm-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

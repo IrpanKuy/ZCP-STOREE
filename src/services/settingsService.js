@@ -10,6 +10,18 @@ var AI_CONFIG_DOC_ID = 'ai_config';
 var DRIVE_CONFIG_DOC_ID = 'drive_config';
 var SHOPEE_CONFIG_DOC_ID = 'shopee_config';
 var SHOPEE_SYNC_STATE_DOC_ID = 'shopee_sync_state';
+var SHOPEE_PRICE_FEES_DOC_ID = 'shopee_price_fees';
+var SHOPEE_PRICE_FEES_LS_KEY = 'zcp_shopee_price_fees';
+var DEFAULT_SHOPEE_PRICE_FEES = {
+  items: [
+    { id: 'fee_admin', name: 'Biaya Admin / Komisi Shopee', type: 'percent', value: 8, active: true },
+    { id: 'fee_xtra', name: 'Gratis Ongkir XTRA', type: 'percent', value: 4, active: true },
+    { id: 'fee_process', name: 'Biaya Proses Pesanan', type: 'fixed', value: 1250, active: true }
+  ],
+  profitBasis: 'margin',
+  simRounding: 500,
+  simTargets: [5, 10, 15, 20]
+};
 var DEFAULT_GEMINI_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 var DEFAULT_DRIVE_ROOT_FOLDER = 'ZCP_STORE_FILES';
@@ -60,13 +72,86 @@ function normalizeShowCompletedInOperasional(val) {
 function normalizeGasUrl(val) {
   return typeof val === 'string' ? val.trim() : '';
 }
+
+function normalizeSimTargets(raw) {
+  if (!Array.isArray(raw)) {
+    return DEFAULT_SHOPEE_PRICE_FEES.simTargets.slice();
+  }
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var num = Number(raw[i]);
+    if (!isFinite(num) || num <= 0 || num > 95) continue;
+    var rounded = Math.round(num * 100) / 100;
+    var key = String(rounded);
+    if (!seen[key]) {
+      seen[key] = true;
+      out.push(rounded);
+    }
+  }
+  out.sort(function (a, b) {
+    return a - b;
+  });
+  return out.slice(0, 12);
+}
+
+function cloneDefaultShopeePriceFees() {
+  return {
+    items: DEFAULT_SHOPEE_PRICE_FEES.items.map(function (it) {
+      return Object.assign({}, it);
+    }),
+    profitBasis: DEFAULT_SHOPEE_PRICE_FEES.profitBasis,
+    simRounding: DEFAULT_SHOPEE_PRICE_FEES.simRounding,
+    simTargets: DEFAULT_SHOPEE_PRICE_FEES.simTargets.slice()
+  };
+}
+
+function normalizeShopeePriceFees(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) {
+    return cloneDefaultShopeePriceFees();
+  }
+  var cleanItems = [];
+  for (var i = 0; i < raw.items.length; i++) {
+    var it = raw.items[i] || {};
+    var name = String(it.name || '').trim();
+    if (!name) continue;
+    var type = it.type === 'fixed' ? 'fixed' : 'percent';
+    var num = Number(it.value);
+    if (!isFinite(num) || num < 0) num = 0;
+    var cleanVal =
+      type === 'fixed'
+        ? Math.round(num)
+        : Math.min(99.9, Math.round(num * 100) / 100);
+    cleanItems.push({
+      id: String(it.id || '').trim() || 'fee_' + (i + 1) + '_' + Date.now(),
+      name: name,
+      type: type,
+      value: cleanVal,
+      active: it.active !== false
+    });
+  }
+  var basis = raw.profitBasis === 'markup' ? 'markup' : 'margin';
+  var rNum = Number(raw.simRounding);
+  var simRounding =
+    rNum === 0 || rNum === 100 || rNum === 500 || rNum === 1000 ? rNum : 500;
+  var simTargets = normalizeSimTargets(raw.simTargets);
+  return {
+    items: cleanItems,
+    profitBasis: basis,
+    simRounding: simRounding,
+    simTargets: simTargets
+  };
+}
+
 export const ZcpSettingsService = {
   ALLOWED_PAGE_SIZES: ALLOWED_PAGE_SIZES,
   DEFAULT_GEMINI_URL: DEFAULT_GEMINI_URL,
   DEFAULT_DRIVE_ROOT_FOLDER: DEFAULT_DRIVE_ROOT_FOLDER,
   DEFAULT_SHOPEE_CONFIG: Object.assign({}, DEFAULT_SHOPEE_CONFIG),
+  DEFAULT_SHOPEE_PRICE_FEES: cloneDefaultShopeePriceFees(),
   normalizePageSize: normalizePageSize,
   normalizeShowCompletedInOperasional: normalizeShowCompletedInOperasional,
+  normalizeShopeePriceFees: normalizeShopeePriceFees,
   extractDriveFolderId: extractDriveFolderId,
 
   fetchSettings: async function () {
@@ -438,6 +523,76 @@ export const ZcpSettingsService = {
       .collection(SETTINGS_COLLECTION)
       .doc(SHOPEE_SYNC_STATE_DOC_ID)
       .set(data, { merge: true });
+  },
+
+  fetchShopeePriceFees: async function () {
+    var db = getDbOrThrow();
+    var doc = await db.collection(SETTINGS_COLLECTION).doc(SHOPEE_PRICE_FEES_DOC_ID).get();
+    if (doc.exists) {
+      var normalized = normalizeShopeePriceFees(doc.data());
+      try {
+        localStorage.setItem(SHOPEE_PRICE_FEES_LS_KEY, JSON.stringify(normalized));
+      } catch (e) {
+        // ignore storage error
+      }
+      return normalized;
+    }
+    try {
+      var cached = localStorage.getItem(SHOPEE_PRICE_FEES_LS_KEY);
+      if (cached) {
+        return normalizeShopeePriceFees(JSON.parse(cached));
+      }
+    } catch (e) {
+      // ignore storage error
+    }
+    return cloneDefaultShopeePriceFees();
+  },
+
+  updateShopeePriceFees: async function (payload) {
+    var db = getDbOrThrow();
+    var actor =
+      (ZcpActivityLogService && ZcpActivityLogService.getCurrentActor()) || {};
+    var clean = normalizeShopeePriceFees(payload);
+    await db
+      .collection(SETTINGS_COLLECTION)
+      .doc(SHOPEE_PRICE_FEES_DOC_ID)
+      .set(
+        Object.assign({}, clean, {
+          updatedByUid: actor.uid || '',
+          updatedByName: actor.nama || actor.email || 'Superadmin',
+          updatedAt: ZcpFirebase.serverTimestamp()
+        }),
+        { merge: true }
+      );
+    try {
+      localStorage.setItem(SHOPEE_PRICE_FEES_LS_KEY, JSON.stringify(clean));
+    } catch (e) {
+      // ignore storage error
+    }
+    if (ZcpActivityLogService) {
+      var pct = 0;
+      var fix = 0;
+      clean.items.forEach(function (it) {
+        if (!it.active) return;
+        if (it.type === 'fixed') fix += it.value;
+        else pct += it.value;
+      });
+      await ZcpActivityLogService.logActivity({
+        action: 'UPDATE',
+        module: 'Harga Shopee',
+        targetName: 'Pengaturan Potongan',
+        details:
+          clean.items.length +
+          ' item potongan (aktif: ' +
+          (Math.round(pct * 100) / 100) +
+          '% + Rp ' +
+          Math.round(fix).toLocaleString('id-ID') +
+          ', basis: ' +
+          clean.profitBasis +
+          ')'
+      });
+    }
+    return clean;
   }
 };
 

@@ -145,6 +145,13 @@ export default {
           badge: ''
         },
         {
+          key: 'harga-shopee',
+          label: 'Harga Shopee',
+          icon: 'sell',
+          tone: 'orange',
+          badge: ''
+        },
+        {
           key: 'akun-karyawan',
           label: 'Akun Karyawan',
           icon: 'manage_accounts',

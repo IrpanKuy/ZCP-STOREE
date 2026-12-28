@@ -244,6 +244,18 @@ function doPost(e) {
       return handleShopeeFetchBuyerChatAction(payload);
     }
 
+    if (action === "shopeeSyncPricesToFirestore") {
+      return handleShopeeSyncPricesToFirestoreAction(payload);
+    }
+
+    if (action === "shopeeGetLiveItemPrices") {
+      return handleShopeeGetLiveItemPricesAction(payload);
+    }
+
+    if (action === "shopeeUpdatePrice") {
+      return handleShopeeUpdatePriceAction(payload);
+    }
+
     return jsonResponse({
       success: false,
       error: 'Action "' + action + '" tidak dikenali.',
@@ -2556,20 +2568,47 @@ function spExtractShopeeTierVariations(mResp) {
 }
 
 /**
- * Helper: mengekstrak harga produk/model Shopee dari price_info.
+ * Helper: mengekstrak harga normal (original_price) produk/model Shopee dari price_info.
+ * Memprioritaskan original_price agar sesuai dengan kolom Harga di Seller Centre & update_price API.
  */
-function spExtractShopeePrice(priceInfoArr, fallbackPrice) {
+function spExtractShopeeOriginalPrice(priceInfoArr, fallbackPrice) {
   var arr = Array.isArray(priceInfoArr) ? priceInfoArr : [];
   if (arr.length && arr[0]) {
+    var rawOrig = arr[0].original_price;
+    var rawCurr = arr[0].current_price;
     var p = Number(
-      arr[0].current_price !== undefined && arr[0].current_price !== null
-        ? arr[0].current_price
-        : arr[0].original_price || 0,
+      rawOrig !== undefined && rawOrig !== null && Number(rawOrig) > 0
+        ? rawOrig
+        : rawCurr !== undefined && rawCurr !== null
+          ? rawCurr
+          : 0,
     );
-    if (isFinite(p) && p >= 0) return p;
+    if (isFinite(p) && p >= 0) return Math.round(p);
   }
   var fb = Number(fallbackPrice || 0);
-  return isFinite(fb) && fb >= 0 ? fb : 0;
+  return isFinite(fb) && fb >= 0 ? Math.round(fb) : 0;
+}
+
+/**
+ * Helper: mengekstrak harga promo (current_price) jika lebih rendah dari harga normal.
+ */
+function spExtractShopeePromoPrice(priceInfoArr, originalPrice) {
+  var arr = Array.isArray(priceInfoArr) ? priceInfoArr : [];
+  var orig = Number(originalPrice || 0);
+  if (arr.length && arr[0] && orig > 0) {
+    var cp = Number(arr[0].current_price);
+    if (isFinite(cp) && cp > 0 && cp < orig) {
+      return Math.round(cp);
+    }
+  }
+  return 0;
+}
+
+/**
+ * Alias kompatibilitas: mengekstrak harga normal (original_price) produk/model Shopee.
+ */
+function spExtractShopeePrice(priceInfoArr, fallbackPrice) {
+  return spExtractShopeeOriginalPrice(priceInfoArr, fallbackPrice);
 }
 
 /**
@@ -2705,7 +2744,8 @@ function fetchShopeeCatalog(options) {
       var idStr = info.item_id ? String(info.item_id).trim() : "";
       var images = spExtractShopeeBaseImages(info);
       var imageUrl = images.length ? images[0] : "";
-      var basePrice = spExtractShopeePrice(info.price_info, 0);
+      var basePrice = spExtractShopeeOriginalPrice(info.price_info, 0);
+      var basePromoPrice = spExtractShopeePromoPrice(info.price_info, basePrice);
       var baseStock = spExtractShopeeStock(info);
 
       var variantGroups = [];
@@ -2757,7 +2797,8 @@ function fetchShopeeCatalog(options) {
             if (!mdName && tierValues.length) {
               mdName = spCleanName(tierValues.join(", "), 120);
             }
-            var mPrice = spExtractShopeePrice(md.price_info, basePrice);
+            var mPrice = spExtractShopeeOriginalPrice(md.price_info, basePrice);
+            var mPromoPrice = spExtractShopeePromoPrice(md.price_info, mPrice);
             var mStock = spExtractShopeeStock(md);
 
             models.push({
@@ -2769,6 +2810,7 @@ function fetchShopeeCatalog(options) {
               tierValues: tierValues,
               variantAttributes: variantAttributes,
               price: mPrice,
+              promoPrice: mPromoPrice,
               stock: mStock,
             });
           }
@@ -2850,6 +2892,7 @@ function fetchShopeeCatalog(options) {
         images: images,
         imageUrl: imageUrl,
         price: basePrice,
+        promoPrice: basePromoPrice,
         stock: baseStock,
         variantGroups: variantGroups,
         models: models,
@@ -4245,7 +4288,11 @@ function spNormalizeProdukTemplates(produk) {
       modelSku: String(t.modelSku || "").trim(),
       price:
         t.price !== undefined && t.price !== null && t.price !== ""
-          ? Math.max(0, Number(t.price) || 0)
+          ? Math.max(0, Math.round(Number(t.price) || 0))
+          : 0,
+      promoPrice:
+        t.promoPrice !== undefined && t.promoPrice !== null && t.promoPrice !== ""
+          ? Math.max(0, Math.round(Number(t.promoPrice) || 0))
           : 0,
       stock:
         t.stock !== undefined && t.stock !== null && t.stock !== ""
@@ -6240,7 +6287,8 @@ function spBuildShopeeCatalogTemplates(item) {
         variantAttributes: variantAttrs,
         tierValues: tierValues,
         modelSku: String(md.modelSku || "").trim(),
-        price: Math.max(0, Number(md.price) || 0),
+        price: Math.max(0, Math.round(Number(md.price) || 0)),
+        promoPrice: Math.max(0, Math.round(Number(md.promoPrice) || 0)),
         stock: Math.max(0, Number(md.stock) || 0),
         hppPerPcs: null,
         shopeeModelIds: modelId ? [modelId] : [],
@@ -6260,7 +6308,8 @@ function spBuildShopeeCatalogTemplates(item) {
     variantAttributes: {},
     tierValues: [],
     modelSku: String((item && item.itemSku) || "").trim(),
-    price: Math.max(0, Number(item && item.price) || 0),
+    price: Math.max(0, Math.round(Number(item && item.price) || 0)),
+    promoPrice: Math.max(0, Math.round(Number(item && item.promoPrice) || 0)),
     stock: Math.max(0, Number(item && item.stock) || 0),
     hppPerPcs: null,
     shopeeModelIds: [],
@@ -6318,7 +6367,8 @@ function spMergeShopeeCatalogTemplates(existingTpls, shopeeTpls, overwriteTitle)
       variantAttributes: et.variantAttributes || {},
       tierValues: Array.isArray(et.tierValues) ? et.tierValues.slice() : [],
       modelSku: String(et.modelSku || "").trim(),
-      price: Math.max(0, Number(et.price) || 0),
+      price: Math.max(0, Math.round(Number(et.price) || 0)),
+      promoPrice: Math.max(0, Math.round(Number(et.promoPrice) || 0)),
       stock: Math.max(0, Number(et.stock) || 0),
       hppPerPcs: et.hppPerPcs,
       shopeeModelIds: Array.isArray(et.shopeeModelIds)
@@ -6379,7 +6429,8 @@ function spMergeShopeeCatalogTemplates(existingTpls, shopeeTpls, overwriteTitle)
           ? spTpl.tierValues.slice()
           : target.tierValues;
       target.modelSku = spTpl.modelSku || target.modelSku || "";
-      target.price = Math.max(0, Number(spTpl.price) || 0);
+      target.price = Math.max(0, Math.round(Number(spTpl.price) || 0));
+      target.promoPrice = Math.max(0, Math.round(Number(spTpl.promoPrice) || 0));
       target.stock = Math.max(0, Number(spTpl.stock) || 0);
       target.shopeeModelIds = spUniqueStrings(
         (target.shopeeModelIds || []).concat(spModelIds),
@@ -6493,6 +6544,8 @@ function exportShopeeCatalogToFirestore(options) {
               imageUrl: itemMainImage,
               variantGroups: normalizedGroups,
               hppDefault: 0,
+              hargaDefault: !item.hasModel ? Math.max(0, Math.round(Number(item.price) || 0)) : 0,
+              promoPrice: !item.hasModel ? Math.max(0, Math.round(Number(item.promoPrice) || 0)) : 0,
               shopeeItemIds: item.itemId ? [item.itemId] : [],
               shopeeKeywords: [],
               autoCreatedFromShopee: true,
@@ -6575,6 +6628,16 @@ function exportShopeeCatalogToFirestore(options) {
               "updatedAt",
             ];
 
+            if (!item.hasModel) {
+              var nextHargaDef = Math.max(0, Math.round(Number(item.price) || 0));
+              var nextPromoDef = Math.max(0, Math.round(Number(item.promoPrice) || 0));
+              patchObj.hargaDefault = nextHargaDef;
+              patchObj.promoPrice = nextPromoDef;
+              patchMask.push("hargaDefault", "promoPrice");
+              existing.hargaDefault = nextHargaDef;
+              existing.promoPrice = nextPromoDef;
+            }
+
             if (
               !String(existing.namaProduk || "").trim() ||
               Boolean(opts.overwriteTitle)
@@ -6653,4 +6716,564 @@ function testExportShopeeProductsToFirestore() {
       JSON.stringify(result, null, 2),
   );
   return result;
+}
+
+/* =====================================================================
+ * SINKRONISASI & UBAH HARGA PRODUK SHOPEE
+ * ===================================================================== */
+
+/**
+ * Mencocokkan model Shopee ke indeks baris templateSisi existing.
+ * Prioritas: shopeeModelIds -> exact normalized namaTemplate -> tierValues (urutan normal / terbalik).
+ */
+function spFindMatchingTemplateIndexForModel(templates, model) {
+  var list = Array.isArray(templates) ? templates : [];
+  if (!list.length || !model) return -1;
+
+  var modelId = model.modelId ? String(model.modelId).trim() : "";
+  if (modelId) {
+    for (var i = 0; i < list.length; i++) {
+      var mIds = Array.isArray(list[i].shopeeModelIds)
+        ? list[i].shopeeModelIds
+        : [];
+      for (var j = 0; j < mIds.length; j++) {
+        if (String(mIds[j] || "").trim() === modelId) {
+          return i;
+        }
+      }
+    }
+  }
+
+  var normModelName = spNormalizeText(model.modelName || "");
+  if (normModelName) {
+    for (var k = 0; k < list.length; k++) {
+      if (spNormalizeText(list[k].namaTemplate || "") === normModelName) {
+        return k;
+      }
+    }
+  }
+
+  var mTiers = Array.isArray(model.tierValues)
+    ? model.tierValues.map(function (v) { return spNormalizeText(v); }).filter(Boolean)
+    : [];
+  if (mTiers.length) {
+    var tierKey = mTiers.join("|");
+    var revTierKey = mTiers.slice().reverse().join("|");
+    for (var t = 0; t < list.length; t++) {
+      var eTiers = Array.isArray(list[t].tierValues)
+        ? list[t].tierValues.map(function (v) { return spNormalizeText(v); }).filter(Boolean)
+        : [];
+      if (!eTiers.length) continue;
+      var eKey = eTiers.join("|");
+      if (eKey === tierKey || eKey === revTierKey) {
+        return t;
+      }
+    }
+  }
+
+  return -1;
+}
+
+/**
+ * Sinkronisasi harga normal (original_price) & promoPrice dari Shopee ke dokumen master_produk yang SUDAH ADA.
+ * Tidak membuat produk baru dan tidak mengubah HPP, sisi sablon, kategori, gambar, atau variantGroups.
+ */
+function syncShopeePricesToFirestore(options) {
+  var opts = options || {};
+  var fbCfg = getFirebaseServiceConfig();
+  if (!fbCfg.configured) {
+    throw new Error(
+      "Service Account Firebase belum diisi di Script Properties (FIREBASE_CLIENT_EMAIL & FIREBASE_PRIVATE_KEY).",
+    );
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return {
+      skipped: true,
+      reason: "price_sync_in_progress",
+      totalFetched: 0,
+      totalCount: 0,
+      matchedProducts: 0,
+      updatedProducts: 0,
+      updatedVariants: 0,
+      unchangedProducts: 0,
+      unmatchedShopeeItems: 0,
+      hasNextPage: false,
+      nextOffset: Math.max(0, Number(opts.offset) || 0),
+      errors: ["Proses sinkronisasi harga Shopee sedang berjalan."],
+    };
+  }
+
+  try {
+    var pageSize = Math.min(50, Math.max(1, Number(opts.pageSize) || 30));
+    var maxItems = Math.min(100, Math.max(1, Number(opts.maxItems) || pageSize));
+    var catalog = fetchShopeeCatalog({
+      offset: Math.max(0, Number(opts.offset) || 0),
+      pageSize: pageSize,
+      maxItems: maxItems,
+      fetchAll: false,
+      itemStatus: String(opts.itemStatus || "NORMAL").trim(),
+    });
+
+    var catalogItems = Array.isArray(catalog.items) ? catalog.items : [];
+    var errors = Array.isArray(catalog.errors) ? catalog.errors.slice() : [];
+    var matchedProducts = 0;
+    var updatedProducts = 0;
+    var updatedVariants = 0;
+    var unchangedProducts = 0;
+    var unmatchedShopeeItems = 0;
+
+    if (catalogItems.length > 0) {
+      var existingProdukList = fsListCollection("master_produk");
+
+      for (var i = 0; i < catalogItems.length; i++) {
+        var item = catalogItems[i];
+        if (!item || (!item.itemId && !item.itemName)) continue;
+
+        try {
+          var existing = spFindExistingCatalogProduk(item, existingProdukList);
+          if (!existing) {
+            unmatchedShopeeItems += 1;
+            continue;
+          }
+          matchedProducts += 1;
+
+          var existingItemIds = Array.isArray(existing.shopeeItemIds)
+            ? existing.shopeeItemIds
+            : [];
+          var nextItemIds = spUniqueStrings(
+            existingItemIds.concat(item.itemId ? [String(item.itemId)] : []),
+          );
+          var itemIdAdded = nextItemIds.length !== existingItemIds.length;
+
+          var existingTpls = spNormalizeProdukTemplates(existing);
+          var models = Array.isArray(item.models) ? item.models : [];
+
+          if (models.length > 0) {
+            var docChanged = itemIdAdded;
+
+            for (var m = 0; m < models.length; m++) {
+              var md = models[m];
+              if (!md) continue;
+              var tIdx = spFindMatchingTemplateIndexForModel(existingTpls, md);
+              if (tIdx === -1) continue;
+
+              var tpl = existingTpls[tIdx];
+              var nextPrice = Math.max(0, Math.round(Number(md.price) || 0));
+              var nextPromo = Math.max(0, Math.round(Number(md.promoPrice) || 0));
+              var nextStock = Math.max(0, Math.round(Number(md.stock) || 0));
+              var mdIdStr = md.modelId ? String(md.modelId).trim() : "";
+
+              var priceChanged =
+                Math.round(Number(tpl.price) || 0) !== nextPrice ||
+                Math.round(Number(tpl.promoPrice) || 0) !== nextPromo;
+              var stockChanged =
+                Math.round(Number(tpl.stock) || 0) !== nextStock;
+              var prevMIds = Array.isArray(tpl.shopeeModelIds)
+                ? tpl.shopeeModelIds
+                : [];
+              var nextMIds = mdIdStr
+                ? spUniqueStrings(prevMIds.concat([mdIdStr]))
+                : prevMIds;
+              var mIdAdded = nextMIds.length !== prevMIds.length;
+
+              if (priceChanged || stockChanged || mIdAdded) {
+                tpl.price = nextPrice;
+                tpl.promoPrice = nextPromo;
+                tpl.stock = nextStock;
+                tpl.shopeeModelIds = nextMIds;
+                docChanged = true;
+                if (priceChanged) {
+                  updatedVariants += 1;
+                }
+              }
+            }
+
+            if (docChanged) {
+              fsSetDoc(
+                "master_produk/" + existing.id,
+                {
+                  shopeeItemIds: nextItemIds,
+                  templateSisi: existingTpls,
+                  updatedAt: fsTimestamp(),
+                },
+                ["shopeeItemIds", "templateSisi", "updatedAt"],
+              );
+              existing.shopeeItemIds = nextItemIds;
+              existing.templateSisi = existingTpls;
+              updatedProducts += 1;
+            } else {
+              unchangedProducts += 1;
+            }
+          } else {
+            var nextHargaDef = Math.max(0, Math.round(Number(item.price) || 0));
+            var nextPromoDef = Math.max(0, Math.round(Number(item.promoPrice) || 0));
+            var nextStockDef = Math.max(0, Math.round(Number(item.stock) || 0));
+            var prevHargaDef = Math.round(Number(existing.hargaDefault) || 0);
+            var prevPromoDef = Math.round(Number(existing.promoPrice) || 0);
+            var singleChanged =
+              itemIdAdded ||
+              prevHargaDef !== nextHargaDef ||
+              prevPromoDef !== nextPromoDef;
+
+            if (
+              existingTpls.length === 1 &&
+              (spNormalizeText(existingTpls[0].namaTemplate || "") === "standar" ||
+                !Array.isArray(existingTpls[0].shopeeModelIds) ||
+                !existingTpls[0].shopeeModelIds.length)
+            ) {
+              if (
+                Math.round(Number(existingTpls[0].price) || 0) !== nextHargaDef ||
+                Math.round(Number(existingTpls[0].promoPrice) || 0) !== nextPromoDef ||
+                Math.round(Number(existingTpls[0].stock) || 0) !== nextStockDef
+              ) {
+                existingTpls[0].price = nextHargaDef;
+                existingTpls[0].promoPrice = nextPromoDef;
+                existingTpls[0].stock = nextStockDef;
+                singleChanged = true;
+              }
+            }
+
+            if (singleChanged) {
+              fsSetDoc(
+                "master_produk/" + existing.id,
+                {
+                  shopeeItemIds: nextItemIds,
+                  hargaDefault: nextHargaDef,
+                  promoPrice: nextPromoDef,
+                  templateSisi: existingTpls,
+                  updatedAt: fsTimestamp(),
+                },
+                ["shopeeItemIds", "hargaDefault", "promoPrice", "templateSisi", "updatedAt"],
+              );
+              existing.shopeeItemIds = nextItemIds;
+              existing.hargaDefault = nextHargaDef;
+              existing.promoPrice = nextPromoDef;
+              existing.templateSisi = existingTpls;
+              updatedProducts += 1;
+              if (prevHargaDef !== nextHargaDef || prevPromoDef !== nextPromoDef) {
+                updatedVariants += 1;
+              }
+            } else {
+              unchangedProducts += 1;
+            }
+          }
+        } catch (itemErr) {
+          errors.push(
+            "Harga item " +
+              (item.itemId || item.itemName || i + 1) +
+              ": " +
+              ((itemErr && itemErr.message) || String(itemErr)),
+          );
+        }
+      }
+    }
+
+    return {
+      totalFetched: catalogItems.length,
+      totalCount: Number(catalog.totalCount) || catalogItems.length,
+      matchedProducts: matchedProducts,
+      updatedProducts: updatedProducts,
+      updatedVariants: updatedVariants,
+      unchangedProducts: unchangedProducts,
+      unmatchedShopeeItems: unmatchedShopeeItems,
+      hasNextPage: Boolean(catalog.hasNextPage),
+      nextOffset: Number(catalog.nextOffset) || 0,
+      errors: errors,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleShopeeSyncPricesToFirestoreAction(payload) {
+  var fbCfg = getFirebaseServiceConfig();
+  if (!fbCfg.configured) {
+    return jsonResponse({
+      success: false,
+      code: "FIREBASE_SERVICE_ACCOUNT_MISSING",
+      error:
+        "Service Account Firebase belum diisi di Script Properties code.gs (FIREBASE_CLIENT_EMAIL & FIREBASE_PRIVATE_KEY).",
+    });
+  }
+  var result = syncShopeePricesToFirestore({
+    offset: payload && payload.offset,
+    pageSize: payload && payload.pageSize,
+    maxItems: payload && payload.maxItems,
+    itemStatus: payload && payload.itemStatus,
+  });
+  return jsonResponse({
+    success: true,
+    data: result,
+  });
+}
+
+/**
+ * Mengambil harga normal (original_price), promoPrice, dan stok live dari Shopee untuk hingga 20 item_id.
+ */
+function getShopeeLiveItemPrices(itemIds) {
+  var rawIds = Array.isArray(itemIds) ? itemIds : [];
+  var cleanIds = [];
+  var seen = {};
+  for (var i = 0; i < rawIds.length; i++) {
+    var s = String(rawIds[i] || "").replace(/[^\d]/g, "").trim();
+    if (!s || seen[s]) continue;
+    seen[s] = true;
+    cleanIds.push(s);
+    if (cleanIds.length >= 20) break;
+  }
+  if (!cleanIds.length) {
+    throw new Error("Minimal 1 Shopee item_id valid wajib dikirim.");
+  }
+
+  var accessToken = getValidShopeeAccessToken();
+  var baseRes = shopeeRequestRaw("/api/v2/product/get_item_base_info", {
+    method: "get",
+    accessToken: accessToken,
+    query: {
+      item_id_list: cleanIds.join(","),
+    },
+  });
+  var baseList =
+    (baseRes && baseRes.response && baseRes.response.item_list) || [];
+  var items = [];
+  var errors = [];
+
+  for (var b = 0; b < baseList.length; b++) {
+    var info = baseList[b] || {};
+    var idStr = info.item_id ? String(info.item_id).trim() : "";
+    var basePrice = spExtractShopeeOriginalPrice(info.price_info, 0);
+    var basePromoPrice = spExtractShopeePromoPrice(info.price_info, basePrice);
+    var baseStock = spExtractShopeeStock(info);
+    var models = [];
+
+    if (idStr && info.has_model !== false) {
+      try {
+        var modelRes = shopeeRequestRaw("/api/v2/product/get_model_list", {
+          method: "get",
+          accessToken: accessToken,
+          query: {
+            item_id: Number(idStr),
+          },
+        });
+        var mResp = (modelRes && modelRes.response) || {};
+        var extractedTiers = spExtractShopeeTierVariations(mResp);
+        var tierLookup = extractedTiers.tierLookup;
+        var rawModels = Array.isArray(mResp.model) ? mResp.model : [];
+        for (var m = 0; m < rawModels.length; m++) {
+          var md = rawModels[m] || {};
+          var tIdxArr = Array.isArray(md.tier_index)
+            ? md.tier_index
+            : Array.isArray(md.standardise_tier_index)
+              ? md.standardise_tier_index
+              : [];
+          var tierValues = [];
+          var variantAttributes = {};
+          for (var ti = 0; ti < tIdxArr.length; ti++) {
+            var lk = tierLookup[ti];
+            var optIdx = Number(tIdxArr[ti]);
+            if (lk && lk.indexedOpts[optIdx] && lk.indexedOpts[optIdx].label) {
+              var lbl = lk.indexedOpts[optIdx].label;
+              tierValues.push(lbl);
+              variantAttributes[lk.name] = lbl;
+            }
+          }
+          var mdName = spCleanName(md.model_name || "", 120);
+          if (!mdName && tierValues.length) {
+            mdName = spCleanName(tierValues.join(", "), 120);
+          }
+          var mPrice = spExtractShopeeOriginalPrice(md.price_info, basePrice);
+          var mPromo = spExtractShopeePromoPrice(md.price_info, mPrice);
+          models.push({
+            modelId: md.model_id ? String(md.model_id).trim() : "",
+            modelName: mdName || "Standar",
+            modelSku: String(md.model_sku || "").trim(),
+            tierValues: tierValues,
+            variantAttributes: variantAttributes,
+            price: mPrice,
+            promoPrice: mPromo,
+            stock: spExtractShopeeStock(md),
+          });
+        }
+      } catch (mErr) {
+        if (info.has_model === true) {
+          errors.push(
+            "Gagal ambil model item " +
+              idStr +
+              ": " +
+              ((mErr && mErr.message) || String(mErr)),
+          );
+        }
+      }
+    }
+
+    items.push({
+      itemId: idStr,
+      itemName: spCleanName(info.item_name || "", 200),
+      hasModel: Boolean(info.has_model || models.length > 0),
+      price: basePrice,
+      promoPrice: basePromoPrice,
+      stock: baseStock,
+      models: models,
+    });
+  }
+
+  return {
+    items: items,
+    errors: errors,
+  };
+}
+
+function handleShopeeGetLiveItemPricesAction(payload) {
+  var itemIds = payload && Array.isArray(payload.itemIds) ? payload.itemIds : [];
+  var result = getShopeeLiveItemPrices(itemIds);
+  return jsonResponse({
+    success: true,
+    data: result,
+  });
+}
+
+/**
+ * Mengubah harga normal (original_price) produk / varian di Shopee Open API v2.
+ * Mendukung produk tanpa varian (model_id: 0) dan batch hingga 50 varian per panggilan.
+ */
+function updateShopeeProductPrice(payload) {
+  var input = payload || {};
+  var itemIdRaw = String(input.itemId || input.item_id || "").replace(/[^\d]/g, "");
+  var itemId = Number(itemIdRaw);
+  if (!itemIdRaw || !isFinite(itemId) || itemId <= 0) {
+    throw new Error("itemId Shopee wajib berupa angka positif.");
+  }
+
+  var rawList = Array.isArray(input.priceList)
+    ? input.priceList
+    : Array.isArray(input.price_list)
+      ? input.price_list
+      : [];
+  if (!rawList.length) {
+    throw new Error("Daftar harga (priceList) tidak boleh kosong.");
+  }
+
+  var normalizedList = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var entry = rawList[i] || {};
+    var rawModel =
+      entry.modelId !== undefined
+        ? entry.modelId
+        : entry.model_id !== undefined
+          ? entry.model_id
+          : 0;
+    var modelIdStr = String(rawModel || "0").replace(/[^\d]/g, "");
+    var modelId = modelIdStr ? Number(modelIdStr) : 0;
+    var rawPrice =
+      entry.originalPrice !== undefined
+        ? entry.originalPrice
+        : entry.original_price !== undefined
+          ? entry.original_price
+          : entry.price;
+    var origPrice = Math.round(Number(rawPrice) || 0);
+    if (!isFinite(origPrice) || origPrice <= 0) {
+      throw new Error(
+        "Harga varian (model_id: " + modelId + ") harus berupa angka bulat lebih dari 0.",
+      );
+    }
+    normalizedList.push({
+      model_id: modelId,
+      original_price: origPrice,
+    });
+  }
+
+  var accessToken = getValidShopeeAccessToken();
+  var successList = [];
+  var failureList = [];
+  var warnings = [];
+
+  for (var start = 0; start < normalizedList.length; start += 50) {
+    var chunk = normalizedList.slice(start, start + 50);
+    try {
+      var res = shopeeRequestRaw("/api/v2/product/update_price", {
+        method: "post",
+        accessToken: accessToken,
+        body: {
+          item_id: itemId,
+          price_list: chunk,
+        },
+      });
+      if (res && res.warning) {
+        warnings.push(String(res.warning));
+      }
+      if (res && res.error) {
+        var topMsg = String(res.message || res.error);
+        for (var eIdx = 0; eIdx < chunk.length; eIdx++) {
+          failureList.push({
+            modelId: String(chunk[eIdx].model_id || 0),
+            failedReason: topMsg,
+          });
+        }
+        continue;
+      }
+      var resp = (res && res.response) || {};
+      var sArr = Array.isArray(resp.success_list) ? resp.success_list : [];
+      var fArr = Array.isArray(resp.failure_list) ? resp.failure_list : [];
+
+      for (var si = 0; si < sArr.length; si++) {
+        successList.push({
+          modelId: String(
+            sArr[si].model_id !== undefined ? sArr[si].model_id : 0,
+          ),
+          originalPrice: Math.round(Number(sArr[si].original_price) || 0),
+        });
+      }
+      for (var fi = 0; fi < fArr.length; fi++) {
+        failureList.push({
+          modelId: String(
+            fArr[fi].model_id !== undefined ? fArr[fi].model_id : 0,
+          ),
+          failedReason: String(
+            fArr[fi].failed_reason ||
+              fArr[fi].failed_reason_msg ||
+              "Gagal memperbarui harga di Shopee",
+          ),
+        });
+      }
+
+      // Fallback bila Shopee tidak mengembalikan success_list maupun failure_list namun tanpa error
+      if (!sArr.length && !fArr.length) {
+        for (var ci = 0; ci < chunk.length; ci++) {
+          successList.push({
+            modelId: String(chunk[ci].model_id || 0),
+            originalPrice: chunk[ci].original_price,
+          });
+        }
+      }
+    } catch (chunkErr) {
+      var errMsg =
+        (chunkErr && chunkErr.message) || "Gagal menghubungi endpoint update_price Shopee.";
+      for (var ce = 0; ce < chunk.length; ce++) {
+        failureList.push({
+          modelId: String(chunk[ce].model_id || 0),
+          failedReason: errMsg,
+        });
+      }
+    }
+  }
+
+  return {
+    itemId: itemIdRaw,
+    successList: successList,
+    failureList: failureList,
+    totalRequested: normalizedList.length,
+    totalSuccess: successList.length,
+    totalFailed: failureList.length,
+    warning: warnings.join(" | "),
+  };
+}
+
+function handleShopeeUpdatePriceAction(payload) {
+  var result = updateShopeeProductPrice(payload || {});
+  return jsonResponse({
+    success: true,
+    data: result,
+  });
 }

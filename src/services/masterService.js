@@ -215,6 +215,7 @@ function normalizeTemplateSisiList(rawTemplates, legacyNamaSisi, productDenganSi
       tierValues: cleanTiers,
       modelSku: String(tpl.modelSku || '').trim(),
       price: normalizeNonNegativeNumber(tpl.price, false),
+      promoPrice: normalizeNonNegativeNumber(tpl.promoPrice, false),
       stock: normalizeNonNegativeNumber(tpl.stock, false),
       hppPerPcs: normalizeNonNegativeNumber(tpl.hppPerPcs, true),
       shopeeModelIds: normalizeStringIdArray(tpl.shopeeModelIds),
@@ -236,6 +237,7 @@ function normalizeTemplateSisiList(rawTemplates, legacyNamaSisi, productDenganSi
         tierValues: [],
         modelSku: '',
         price: 0,
+        promoPrice: 0,
         stock: 0,
         hppPerPcs: null,
         shopeeModelIds: [],
@@ -297,6 +299,8 @@ function mapProdukDoc(doc) {
     denganSisi: denganSisi,
     variantGroups: variantGroups,
     hppDefault: normalizeNonNegativeNumber(data.hppDefault, false),
+    hargaDefault: normalizeNonNegativeNumber(data.hargaDefault, false),
+    promoPrice: normalizeNonNegativeNumber(data.promoPrice, false),
     shopeeItemIds: normalizeStringIdArray(data.shopeeItemIds),
     shopeeKeywords: normalizeStringIdArray(data.shopeeKeywords),
     autoCreatedFromShopee: Boolean(data.autoCreatedFromShopee),
@@ -321,6 +325,9 @@ function validateProdukPayload(payload) {
   }
 
   var variantGroups = normalizeVariantGroups(payload.variantGroups);
+  if (variantGroups.length > 2) {
+    throw new Error('Maksimal 2 grup variasi per produk sesuai format Shopee (Variasi 1 & Variasi 2).');
+  }
   var activeSisiInfo = getActiveSisiVariantGroup(variantGroups);
   var denganSisi =
     variantGroups.length > 0
@@ -395,6 +402,7 @@ function validateProdukPayload(payload) {
       tierValues: cleanTiers,
       modelSku: String(tpl.modelSku || '').trim(),
       price: normalizeNonNegativeNumber(tpl.price, false),
+      promoPrice: normalizeNonNegativeNumber(tpl.promoPrice, false),
       stock: normalizeNonNegativeNumber(tpl.stock, false),
       hppPerPcs: normalizeNonNegativeNumber(tpl.hppPerPcs, true),
       shopeeModelIds: normalizeStringIdArray(tpl.shopeeModelIds),
@@ -448,6 +456,8 @@ function validateProdukPayload(payload) {
     denganSisi: denganSisi,
     variantGroups: variantGroups,
     hppDefault: normalizeNonNegativeNumber(payload.hppDefault, false),
+    hargaDefault: normalizeNonNegativeNumber(payload.hargaDefault, false),
+    promoPrice: normalizeNonNegativeNumber(payload.promoPrice, false),
     shopeeItemIds: normalizeStringIdArray(payload.shopeeItemIds),
     shopeeKeywords: normalizeStringIdArray(payload.shopeeKeywords),
     autoCreatedFromShopee: Boolean(payload.autoCreatedFromShopee),
@@ -738,6 +748,8 @@ export const ZcpMasterService = {
       denganSisi: clean.denganSisi,
       variantGroups: clean.variantGroups,
       hppDefault: clean.hppDefault,
+      hargaDefault: clean.hargaDefault,
+      promoPrice: clean.promoPrice,
       shopeeItemIds: clean.shopeeItemIds,
       shopeeKeywords: clean.shopeeKeywords,
       autoCreatedFromShopee: clean.autoCreatedFromShopee,
@@ -783,6 +795,8 @@ export const ZcpMasterService = {
       denganSisi: clean.denganSisi,
       variantGroups: clean.variantGroups,
       hppDefault: clean.hppDefault,
+      hargaDefault: clean.hargaDefault,
+      promoPrice: clean.promoPrice,
       shopeeItemIds: clean.shopeeItemIds,
       shopeeKeywords: clean.shopeeKeywords,
       autoCreatedFromShopee: clean.autoCreatedFromShopee,
@@ -806,6 +820,46 @@ export const ZcpMasterService = {
             })
             .join(', ') +
           ')'
+      });
+    }
+  },
+
+  updateProdukPrices: async function (id, patch) {
+    var db = getDbOrThrow();
+    if (!id) {
+      throw new Error('ID produk tidak valid.');
+    }
+    var src = patch && typeof patch === 'object' ? patch : {};
+    var updateFields = {
+      updatedAt: ZcpFirebase.serverTimestamp()
+    };
+
+    if (Array.isArray(src.templateSisi)) {
+      updateFields.templateSisi = src.templateSisi.map(function (tpl, idx) {
+        var t = tpl || {};
+        return Object.assign({}, t, {
+          id: String(t.id || '').trim() || 'tpl_' + (idx + 1),
+          price: normalizeNonNegativeNumber(t.price, false),
+          promoPrice: normalizeNonNegativeNumber(t.promoPrice, false),
+          stock: normalizeNonNegativeNumber(t.stock, false)
+        });
+      });
+    }
+    if (src.hargaDefault !== undefined && isFinite(Number(src.hargaDefault))) {
+      updateFields.hargaDefault = normalizeNonNegativeNumber(src.hargaDefault, false);
+    }
+    if (src.promoPrice !== undefined && isFinite(Number(src.promoPrice))) {
+      updateFields.promoPrice = normalizeNonNegativeNumber(src.promoPrice, false);
+    }
+
+    await db.collection(PRODUK_COLLECTION).doc(id).update(updateFields);
+
+    if (ZcpActivityLogService && !src.skipLog) {
+      await ZcpActivityLogService.logActivity({
+        action: 'UPDATE',
+        module: 'Harga Shopee',
+        targetName: String(src.namaProduk || id),
+        details: String(src.logDetails || 'Memperbarui harga produk Shopee')
       });
     }
   },

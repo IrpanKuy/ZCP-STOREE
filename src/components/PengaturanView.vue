@@ -354,7 +354,7 @@
             <button
               type="button"
               class="btn btn-primary"
-              :disabled="exportingCatalog || syncingShopee || !effectiveGasUrl"
+              :disabled="exportingCatalog || syncingShopee || syncingShopeePrices || !effectiveGasUrl"
               @click="exportCatalogToFirestore"
             >
               <span v-if="exportingCatalog" class="spinner spinner-sm"></span>
@@ -366,7 +366,58 @@
       </div>
     </div>
 
-    <!-- 3. Ambil Pesanan Otomatis (Trigger code.gs) -->
+    <!-- 3. Sinkronisasi Harga Produk dari Shopee -->
+    <div class="card">
+      <div class="card-header-simple">
+        <div>
+          <h2>Sinkronisasi Harga Produk dari Shopee</h2>
+          <p>Tarik harga normal (<code>original_price</code>) &amp; promo terbaru dari Shopee ke Master Data Produk yang sudah ada tanpa mengubah HPP, sisi sablon, kategori, atau membuat produk baru.</p>
+        </div>
+        <span class="material-symbols-rounded" style="color: var(--accent-success);">price_change</span>
+      </div>
+      <div class="card-body">
+        <div v-if="syncingShopeePrices || priceSyncProgressText" class="catalog-export-banner" role="status" style="margin: 0 0 14px 0; border-radius: var(--radius-sm);">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span v-if="syncingShopeePrices" class="spinner spinner-sm" style="border-color: var(--border-strong); border-top-color: var(--accent-success);"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 18px; color: var(--accent-success);">check_circle</span>
+            <span style="font-size: 13px; font-weight: 600;">{{ priceSyncProgressText }}</span>
+          </div>
+          <button
+            v-if="!syncingShopeePrices"
+            type="button"
+            class="btn btn-ghost btn-icon"
+            style="min-height: 28px; width: 28px;"
+            aria-label="Tutup status sinkronisasi harga"
+            @click="priceSyncProgressText = ''"
+          >
+            <span class="material-symbols-rounded" style="font-size: 16px;">close</span>
+          </button>
+        </div>
+
+        <div v-if="priceSyncError" class="ai-config-status error" style="margin-bottom: 12px;">
+          <span class="material-symbols-rounded" style="font-size: 18px;">error</span>
+          <span>{{ priceSyncError }}</span>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span class="form-hint">
+            Hanya memperbarui dokumen yang harganya berubah (hemat kuota Firestore). Harga promo aktif disimpan terpisah sebagai info badge.
+          </span>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="syncingShopeePrices || exportingCatalog || syncingShopee || !effectiveGasUrl"
+            @click="syncShopeePricesToFirestore"
+          >
+            <span v-if="syncingShopeePrices" class="spinner spinner-sm"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 18px;">sync</span>
+            <span>{{ syncingShopeePrices ? 'Menyinkronkan Harga...' : 'Sinkronkan Harga dari Shopee' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Ambil Pesanan Otomatis (Trigger code.gs) -->
     <div class="card">
       <div class="card-header-simple">
         <div>
@@ -1437,6 +1488,9 @@ export default {
       shopeeStatusBox: null,
       exportingCatalog: false,
       exportProgressText: '',
+      syncingShopeePrices: false,
+      priceSyncProgressText: '',
+      priceSyncError: '',
       catalogModalOpen: false,
       catalogLoading: false,
       catalogImporting: false,
@@ -1743,6 +1797,99 @@ export default {
         });
       } finally {
         this.exportingCatalog = false;
+      }
+    },
+    syncShopeePricesToFirestore: async function () {
+      if (this.syncingShopeePrices) return;
+      if (
+        !ZcpShopeeGatewayService ||
+        typeof ZcpShopeeGatewayService.syncPricesToFirestore !== 'function'
+      ) {
+        this.$emit('notify', {
+          type: 'error',
+          message: 'Fungsi sinkronisasi harga Shopee belum tersedia pada gateway service.'
+        });
+        return;
+      }
+
+      this.syncingShopeePrices = true;
+      this.priceSyncError = '';
+      this.priceSyncProgressText = 'Memulai sinkronisasi harga produk dari Shopee (halaman 1)...';
+
+      var offset = 0;
+      var pageNum = 0;
+      var maxPages = 30;
+      var totalMatched = 0;
+      var totalUpdatedProducts = 0;
+      var totalUpdatedVariants = 0;
+      var totalUnchanged = 0;
+      var totalUnmatched = 0;
+      var totalErrors = 0;
+
+      try {
+        while (pageNum < maxPages) {
+          pageNum += 1;
+          this.priceSyncProgressText =
+            'Menyinkronkan harga Shopee halaman ' +
+            pageNum +
+            (totalMatched > 0 ? ' (' + totalMatched + ' produk cocok)...' : '...');
+
+          var res = await ZcpShopeeGatewayService.syncPricesToFirestore(
+            {
+              offset: offset,
+              pageSize: 30,
+              maxItems: 30,
+              itemStatus: 'NORMAL'
+            },
+            {
+              gasUrl: this.effectiveGasUrl,
+              apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+            }
+          );
+
+          totalMatched += Number(res && res.matchedProducts) || 0;
+          totalUpdatedProducts += Number(res && res.updatedProducts) || 0;
+          totalUpdatedVariants += Number(res && res.updatedVariants) || 0;
+          totalUnchanged += Number(res && res.unchangedProducts) || 0;
+          totalUnmatched += Number(res && res.unmatchedShopeeItems) || 0;
+          totalErrors += Array.isArray(res && res.errors) ? res.errors.length : 0;
+
+          var hasNext = Boolean(res && res.hasNextPage);
+          var nextOffset = Number(res && res.nextOffset) || 0;
+          if (!hasNext || nextOffset <= offset) {
+            break;
+          }
+          offset = nextOffset;
+        }
+
+        var summary =
+          'Sinkron harga selesai: ' +
+          totalUpdatedProducts +
+          ' produk diperbarui (' +
+          totalUpdatedVariants +
+          ' varian berubah harga), ' +
+          totalUnchanged +
+          ' tidak berubah' +
+          (totalUnmatched > 0 ? ', ' + totalUnmatched + ' item Shopee belum ada di Master Produk' : '') +
+          (totalErrors > 0 ? ', ' + totalErrors + ' error' : '') +
+          '.';
+
+        this.priceSyncProgressText = summary;
+        this.$emit('produk-imported');
+        this.$emit('notify', {
+          type: 'success',
+          message: summary
+        });
+      } catch (err) {
+        this.priceSyncProgressText = '';
+        this.priceSyncError =
+          (err && err.message) || 'Gagal menyinkronkan harga produk dari Shopee.';
+        this.$emit('notify', {
+          type: 'error',
+          message: this.priceSyncError
+        });
+      } finally {
+        this.syncingShopeePrices = false;
       }
     },
     getCatalogActiveSisiGroup: function (cItem) {

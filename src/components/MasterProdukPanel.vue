@@ -183,6 +183,9 @@
               {{ formatRupiah(item.hppDefault) }}
             </span>
             <span v-else style="color: var(--text-muted); font-size: 12.5px;">Belum diisi</span>
+            <div v-if="getProductPriceRangeText(item)" class="form-hint" style="font-size: 11.5px; margin-top: 2px; color: var(--accent-success); font-weight: 600;">
+              {{ getProductPriceRangeText(item) }}
+            </div>
           </td>
           <td data-label="Detail Varian &amp; Sisi">
             <button
@@ -322,6 +325,9 @@
               <span v-if="resolveKategoriName(detailProduk)">Kategori: {{ resolveKategoriName(detailProduk) }} &bull; </span>
               {{ getProductSisiStatusLabel(detailProduk) }} &bull;
               HPP Default: {{ detailProduk.hppDefault > 0 ? formatRupiah(detailProduk.hppDefault) : 'Belum diisi' }} &bull;
+              <template v-if="getProductPriceRangeText(detailProduk)">
+                Harga Shopee: {{ getProductPriceRangeText(detailProduk) }} &bull;
+              </template>
               {{ getNormalizedTemplates(detailProduk).length }} kombinasi terdaftar
             </div>
           </div>
@@ -464,6 +470,9 @@
                 <span v-if="tpl.price > 0" class="chip">
                   Shopee: {{ formatRupiah(tpl.price) }}
                 </span>
+                <span v-if="tpl.promoPrice > 0 && tpl.price > 0 && tpl.promoPrice < tpl.price" class="shopee-promo-chip">
+                  Promo: {{ formatRupiah(tpl.promoPrice) }}
+                </span>
                 <span v-if="tpl.modelSku" class="chip">
                   SKU: {{ tpl.modelSku }}
                 </span>
@@ -505,6 +514,7 @@
 
 <script>
 import { ZcpMasterService } from '../services/masterService.js';
+import { getProductPriceSummary } from '../services/hargaShopeeService.js';
 
 function dedupeSides(rawList) {
   if (!Array.isArray(rawList)) return [];
@@ -988,6 +998,15 @@ export default {
         }
       }
       return item.namaKategori || '';
+    },
+    getProductPriceRangeText: function (item) {
+      if (!item) return '';
+      var summary = getProductPriceSummary(item);
+      if (!summary.hasPrice) return '';
+      if (summary.minPrice === summary.maxPrice) {
+        return this.formatRupiah(summary.minPrice);
+      }
+      return this.formatRupiah(summary.minPrice) + ' – ' + this.formatRupiah(summary.maxPrice);
     },
     getNormalizedTemplates: function (item) {
       if (ZcpMasterService && ZcpMasterService.normalizeTemplateSisiList) {

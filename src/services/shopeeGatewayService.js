@@ -116,6 +116,19 @@ export const ZcpShopeeGatewayService = {
   exportCatalogToFirestore: function (options, overrideConfig) {
     return postToGas('shopeeExportCatalogToFirestore', options || {}, overrideConfig);
   },
+  syncPricesToFirestore: function (options, overrideConfig) {
+    return postToGas('shopeeSyncPricesToFirestore', options || {}, overrideConfig);
+  },
+  getLiveItemPrices: function (itemIds, overrideConfig) {
+    return postToGas(
+      'shopeeGetLiveItemPrices',
+      { itemIds: Array.isArray(itemIds) ? itemIds : [] },
+      overrideConfig
+    );
+  },
+  updateProductPrice: function (payload, overrideConfig) {
+    return postToGas('shopeeUpdatePrice', payload || {}, overrideConfig);
+  },
   setAutoSyncTrigger: function (enabled, overrideConfig) {
     return postToGas(
       'shopeeSetAutoSyncTrigger',

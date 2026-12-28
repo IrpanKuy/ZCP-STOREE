@@ -354,6 +354,25 @@
         @go-settings="navigatePage('pengaturan')"
       ></profit-shopee-view>
 
+      <harga-shopee-view
+        v-else-if="currentPage === 'harga-shopee' && user.role === 'superadmin'"
+        :produk-list="produkList"
+        :kategori-produk-list="kategoriProdukList"
+        :gas-url="gasUrl"
+        :shopee-config="shopeeConfig"
+        :price-fees-config="shopeePriceFees"
+        :orders-list="shopeeOrdersForProfit"
+        :loading-orders="loadingShopeeProfit"
+        :loading="loadingProduk"
+        @notify="addToast"
+        @prices-updated="onProdukImportedFromSettings"
+        @produk-synced="onProdukImportedFromSettings"
+        @save-price-fees="shopeePriceFees = $event"
+        @request-orders="loadShopeeOrdersForProfit"
+        @go-settings="navigatePage('pengaturan')"
+        @edit-produk="openEditProdukPage"
+      ></harga-shopee-view>
+
       <akun-karyawan-view
         v-else-if="currentPage === 'akun-karyawan' && user.role === 'superadmin'"
         :users-list="usersList"
@@ -457,6 +476,7 @@ import MasterDataView from './components/MasterDataView.vue';
 import MasterProdukFormView from './components/MasterProdukFormView.vue';
 import ProfitShopeeView from './components/ProfitShopeeView.vue';
 import KulakanView from './components/KulakanView.vue';
+import HargaShopeeView from './components/HargaShopeeView.vue';
 import AkunKaryawanView from './components/AkunKaryawanView.vue';
 import ActivityLogView from './components/ActivityLogView.vue';
 import PengaturanView from './components/PengaturanView.vue';
@@ -482,7 +502,7 @@ import { ZcpShopeeGatewayService } from './services/shopeeGatewayService.js';
 import { ZcpShopeeSyncService } from './services/shopeeSyncService.js';
 import { ZcpKulakanService } from './services/kulakanService.js';
 
-var SUPERADMIN_ONLY_PAGES = ['kulakan', 'profit-shopee', 'akun-karyawan', 'log-aktivitas', 'pengaturan'];
+var SUPERADMIN_ONLY_PAGES = ['kulakan', 'profit-shopee', 'harga-shopee', 'akun-karyawan', 'log-aktivitas', 'pengaturan'];
 var MASTER_CACHE_TTL_MS = 5 * 60 * 1000;
 var SIDEBAR_COUNTS_TTL_MS = 45 * 1000;
 var VALID_PAGES = [
@@ -497,6 +517,7 @@ var VALID_PAGES = [
   'master-produk-form',
   'kulakan',
   'profit-shopee',
+  'harga-shopee',
   'akun-karyawan',
   'log-aktivitas',
   'pengaturan',
@@ -543,6 +564,7 @@ var PAGE_TITLES = {
   absensi: { title: 'Absensi', breadcrumb: 'Absensi' },
   kulakan: { title: 'Kulakan', breadcrumb: 'Kulakan' },
   'profit-shopee': { title: 'Profit Shopee', breadcrumb: 'Profit Shopee' },
+  'harga-shopee': { title: 'Harga Shopee', breadcrumb: 'Harga Shopee' },
   'akun-karyawan': { title: 'Akun Karyawan', breadcrumb: 'Akun Karyawan' },
   'log-aktivitas': { title: 'Log Aktivitas', breadcrumb: 'Log Aktivitas' },
   pengaturan: { title: 'Pengaturan', breadcrumb: 'Pengaturan' },
@@ -579,6 +601,7 @@ export default {
     MasterDataView: MasterDataView,
     MasterProdukFormView: MasterProdukFormView,
     KulakanView: KulakanView,
+    HargaShopeeView: HargaShopeeView,
     ProfitShopeeView: ProfitShopeeView,
     AkunKaryawanView: AkunKaryawanView,
     ActivityLogView: ActivityLogView,
@@ -626,6 +649,7 @@ export default {
       ),
       shopeeSyncState: null,
       shopeeOrdersForProfit: [],
+      shopeePriceFees: ZcpSettingsService.DEFAULT_SHOPEE_PRICE_FEES,
       loadingShopeeProfit: false,
       syncingShopee: false,
       shopeeAutoSyncTimer: null,
@@ -1811,6 +1835,21 @@ export default {
         this.loadMasterProduk(false);
         this.loadMasterStatusShopee(false);
         this.loadShopeeOrdersForProfit();
+        return;
+      }
+
+      if (pageKey === 'harga-shopee') {
+        if (!this.user || this.user.role !== 'superadmin') return;
+        this.loadMasterProduk(false);
+        this.loadMasterKategoriProduk(false);
+        this.loadConfigs(this.user.role);
+        ZcpSettingsService.fetchShopeePriceFees()
+          .then((fees) => {
+            this.shopeePriceFees = fees;
+          })
+          .catch(() => {
+            // Gunakan default / cache lokal bila belum ada dokumen
+          });
         return;
       }
 

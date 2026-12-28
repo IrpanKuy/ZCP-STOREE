@@ -232,6 +232,37 @@
               Modal dasar per pcs (mis. <strong>55000</strong>). Otomatis dipakai jika HPP varian dikosongkan.
             </div>
           </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label" for="mpf-harga-default">
+              Harga Jual Shopee Default (Rp)
+            </label>
+            <div class="input-prefix-wrap">
+              <span class="input-prefix-label">Rp</span>
+              <input
+                id="mpf-harga-default"
+                v-model.number="hargaDefault"
+                type="number"
+                min="0"
+                step="100"
+                class="form-control"
+                :placeholder="activeGroups.length > 0 ? 'Diatur di tabel variasi' : 'Contoh: 88000'"
+                :disabled="saving"
+              />
+            </div>
+            <div class="form-hint">
+              <template v-if="activeGroups.length > 0">
+                Untuk produk bervariasi, harga jual Shopee diatur langsung pada tabel variasi di bawah.
+                <span v-if="matrixPriceRangeText"> ({{ matrixPriceRangeText }})</span>
+              </template>
+              <template v-else>
+                Harga normal (<code>original_price</code>) di Shopee untuk produk tanpa variasi.
+                <span v-if="promoPrice > 0 && hargaDefault > 0 && promoPrice < hargaDefault" class="shopee-promo-chip" style="margin-left: 6px;">
+                  Promo: {{ formatRupiah(promoPrice) }}
+                </span>
+              </template>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -246,31 +277,48 @@
             <span class="material-symbols-rounded" style="font-size: 19px;">tune</span>
           </span>
           <div>
-            <h3>Variasi Produk &amp; Pengaturan Sisi Sablon</h3>
+            <h3>Variasi Produk, Harga &amp; Pengaturan Sisi Sablon</h3>
             <p>
-              Buat <strong>Nama Variant</strong> (mis. <em>AREA CETAK</em>, <em>Ukuran</em>, <em>Warna</em>) beserta <strong>Child Variants</strong>. Aktifkan <strong>Dengan Sisi</strong> pada <strong>maksimal 1 Nama Variant</strong> saja.
+              Format Shopee: maksimal <strong>2 grup variasi</strong> (<strong>Variasi 1</strong> utama + foto &amp; <strong>Variasi 2</strong> sub-variasi). Aktifkan <strong>Dengan Sisi</strong> pada <strong>maksimal 1 grup variasi</strong>.
             </p>
           </div>
         </div>
 
         <div class="action-group" style="flex-wrap: wrap;">
           <span class="badge-count">
-            {{ variantGroups.length }} Nama Variant
+            {{ variantGroups.length }}/2 Variasi
           </span>
           <button
+            v-if="canAddVariantGroup"
             type="button"
             class="btn btn-primary btn-sm"
             :disabled="saving"
             @click="addVariantGroup"
           >
             <span class="material-symbols-rounded" style="font-size: 17px;">add</span>
-            <span>Tambah Nama Variant</span>
+            <span>{{ variantGroups.length === 0 ? 'Tambah Variasi 1' : 'Tambah Variasi 2' }}</span>
           </button>
         </div>
       </div>
 
       <div class="produk-form-card-body">
-        <!-- Daftar Nama Variant (Flexible Group Builder) -->
+        <!-- Peringatan produk lama yang memiliki >2 grup variasi -->
+        <div
+          v-if="hasLegacyExcessGroups"
+          class="alert alert-warning"
+          role="alert"
+          style="margin-bottom: 14px;"
+        >
+          <span class="material-symbols-rounded">warning</span>
+          <div style="flex: 1;">
+            <strong>Produk ini memiliki {{ variantGroups.length }} grup variasi (data lama).</strong>
+            <div class="form-hint" style="margin-top: 2px;">
+              Sesuai format Shopee, batas maksimal adalah <strong>2 grup variasi</strong> (Variasi 1 &amp; Variasi 2). Semua data lama tetap tampil di bawah — rapikan atau hapus grup berlebih sebelum menyimpan perubahan.
+            </div>
+          </div>
+        </div>
+
+        <!-- Daftar Variasi (Maks 2 Grup ala Shopee) -->
         <div v-if="variantGroups.length > 0" class="shopee-var-builder">
           <div
             v-for="(group, gIdx) in variantGroups"
@@ -280,7 +328,10 @@
           >
             <div class="vg-card-header shopee-var-group-head">
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span class="shopee-var-tier-pill">Nama Variant {{ gIdx + 1 }}</span>
+                <span class="shopee-var-tier-pill">Variasi {{ gIdx + 1 }}</span>
+                <span class="form-hint" style="font-size: 11.5px;">
+                  {{ gIdx === 0 ? 'Utama (dengan foto)' : gIdx === 1 ? 'Sub-variasi (mis. Ukuran)' : 'Grup lama (hapus/gabung)' }}
+                </span>
                 <span v-if="group.denganSisi" class="vg-sisi-badge">
                   <span class="material-symbols-rounded" style="font-size: 14px;">layers</span>
                   <span>Sisi Sablon Aktif</span>
@@ -543,17 +594,22 @@
             </div>
           </div>
 
-          <!-- Tombol Tambah Nama Variant Berikutnya (Flexible, tidak dikunci di 2) -->
+          <!-- Tombol Tambah Variasi 2 (Maks 2 Variasi sesuai Shopee) -->
           <div class="shopee-var-add-second-wrap">
             <button
+              v-if="canAddVariantGroup"
               type="button"
               class="shopee-var-add-second-btn"
               :disabled="saving"
               @click="addVariantGroup"
             >
               <span class="material-symbols-rounded" style="font-size: 18px;">add</span>
-              <span>Tambah Nama Variant (mis. Ukuran, Warna, Bahan)</span>
+              <span>Tambah Variasi 2 (mis. Ukuran)</span>
             </button>
+            <div v-else class="form-hint" style="display: flex; align-items: center; gap: 6px; padding: 6px 2px;">
+              <span class="material-symbols-rounded" style="font-size: 16px;">info</span>
+              <span>Maksimal 2 variasi (Variasi 1 &amp; Variasi 2, sesuai format Shopee Seller Centre).</span>
+            </div>
           </div>
         </div>
 
@@ -575,32 +631,32 @@
         </div>
 
         <!-- =====================================================
-             MATRIKS KOMBINASI VARIAN (AUTO-GENERATED CARTESIAN PRODUCT)
+             MATRIKS DAFTAR VARIASI & HARGA (SHOPEE SELLER CENTRE STYLE)
              ===================================================== -->
         <div class="shopee-matrix-header">
           <div>
             <h4 style="margin: 0; font-size: 14.5px; font-weight: 700;">
-              Ringkasan Kombinasi Varian ({{ templateRows.length }} kombinasi)
+              Daftar Variasi &amp; Harga ({{ templateRows.length }} kombinasi)
             </h4>
             <div class="form-hint" style="margin-top: 2px;">
               <template v-if="activeGroups.length > 0 && activeSisiGroup">
-                Dibentuk otomatis dari kombinasi semua Nama Variant. Sisi sablon pada setiap baris diwariskan otomatis dari <strong>{{ activeSisiGroup.name }}</strong> tanpa perlu mengetik ulang per ukuran.
+                <strong>Variasi 1</strong> otomatis menggabungkan seluruh baris <strong>Variasi 2</strong> (mirip Shopee). Sisi sablon diwariskan otomatis dari <strong>{{ activeSisiGroup.name }}</strong>.
               </template>
               <template v-else-if="activeGroups.length > 0">
-                Dibentuk otomatis dari kombinasi semua Nama Variant. Atur HPP khusus, SKU, atau lihat harga/Model ID Shopee di bawah.
+                <strong>Variasi 1</strong> otomatis menggabungkan seluruh baris <strong>Variasi 2</strong> (mirip Shopee). Atur Harga Shopee, HPP, dan SKU per kombinasi di bawah.
               </template>
               <template v-else>
-                Isi Nama Variant dan minimal 1 Child Variant di atas untuk menampilkan tabel kombinasi varian.
+                Isi Variasi 1 dan minimal 1 Child Variant di atas untuk menampilkan tabel daftar variasi &amp; harga.
               </template>
             </div>
           </div>
         </div>
 
-        <!-- Bar Bulk HPP ("Terapkan HPP Massal") -->
+        <!-- Bar Bulk Harga & HPP ("Terapkan ke Semua / Per Variasi") -->
         <div v-if="templateRows.length > 0" class="shopee-bulk-bar">
           <div class="shopee-bulk-bar-label">
             <span class="material-symbols-rounded" style="font-size: 17px; color: var(--accent-info);">auto_awesome</span>
-            <span>Terapkan HPP Massal</span>
+            <span>Terapkan Harga &amp; HPP Massal</span>
           </div>
 
           <div class="shopee-bulk-controls">
@@ -609,7 +665,7 @@
               v-model="bulkFilterKey"
               class="form-select shopee-bulk-select"
               :disabled="saving"
-              aria-label="Filter target kombinasi untuk terapkan HPP massal"
+              aria-label="Filter target kombinasi untuk terapkan harga atau HPP massal"
             >
               <option value="__all__">Semua Kombinasi ({{ templateRows.length }})</option>
               <option
@@ -624,12 +680,25 @@
             <div class="input-prefix-wrap shopee-bulk-hpp">
               <span class="input-prefix-label">Rp</span>
               <input
+                v-model="bulkPrice"
+                type="number"
+                min="0"
+                step="100"
+                class="form-control"
+                placeholder="Harga jual"
+                :disabled="saving"
+              />
+            </div>
+
+            <div class="input-prefix-wrap shopee-bulk-hpp">
+              <span class="input-prefix-label">Rp</span>
+              <input
                 v-model="bulkHpp"
                 type="number"
                 min="0"
                 step="100"
                 class="form-control"
-                placeholder="HPP per pcs (Rp)"
+                placeholder="HPP per pcs"
                 :disabled="saving"
               />
             </div>
@@ -638,7 +707,7 @@
               type="button"
               class="btn btn-primary btn-sm"
               :disabled="saving || !canApplyBulk"
-              @click="applyBulkHppToMatrix"
+              @click="applyBulkValuesToMatrix"
             >
               <span class="material-symbols-rounded" style="font-size: 16px;">done_all</span>
               <span>{{ bulkFilterKey === '__all__' ? 'Terapkan ke Semua' : 'Terapkan ke Terpilih' }}</span>
@@ -648,141 +717,172 @@
 
         <!-- Petunjuk singkat isi HPP varian -->
         <div v-if="templateRows.length > 0 && activeGroups.length > 0" class="form-hint" style="margin-bottom: 8px;">
-          Isi HPP varian dengan <strong>total modal per pcs</strong> (bukan selisih; mis. 55000 + 3000 → isi <strong>58000</strong>). Biarkan kosong untuk pakai Default (jangan isi 0).
+          Isi <strong>Harga</strong> dengan harga normal Shopee (<code>original_price</code>). Isi <strong>HPP varian</strong> dengan total modal per pcs (bukan selisih; biarkan kosong untuk pakai Default).
         </div>
 
-        <!-- Tabel Matrix Kombinasi Varian -->
+        <!-- Tabel Matrix Daftar Variasi & Harga (Rowspan ala Shopee Seller Centre) -->
         <div v-if="templateRows.length > 0 && activeGroups.length > 0" class="shopee-matrix-wrap">
-          <table class="shopee-matrix-table">
+          <table class="shopee-matrix-table is-shopee-grid">
             <thead>
               <tr>
-                <th
-                  v-for="(grp, gIdx) in activeGroups"
-                  :key="grp.localId"
-                  :style="gIdx === 0 ? 'min-width: 175px;' : 'min-width: 115px;'"
-                >
-                  <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
-                    <span>{{ grp.name }}</span>
-                    <span v-if="grp.denganSisi" class="vg-sisi-badge" style="font-size: 10px; padding: 1px 6px;">
+                <th style="min-width: 140px; text-align: center;">
+                  <div style="display: inline-flex; align-items: center; gap: 5px; justify-content: center; flex-wrap: wrap;">
+                    <span>{{ activeGroups[0].name }}</span>
+                    <span v-if="activeGroups[0].denganSisi" class="vg-sisi-badge" style="font-size: 10px; padding: 1px 6px;">
                       Sisi
                     </span>
                   </div>
                 </th>
-                <th style="min-width: 140px;">
+                <th v-if="activeGroups.length >= 2" style="min-width: 110px; text-align: center;">
+                  <div style="display: inline-flex; align-items: center; gap: 5px; justify-content: center; flex-wrap: wrap;">
+                    <span>{{ activeGroups.length === 2 ? activeGroups[1].name : activeGroups.slice(1).map(function (g) { return g.name; }).join(' / ') }}</span>
+                    <span v-if="activeGroups.length === 2 && activeGroups[1].denganSisi" class="vg-sisi-badge" style="font-size: 10px; padding: 1px 6px;">
+                      Sisi
+                    </span>
+                  </div>
+                </th>
+                <th style="min-width: 155px;">
+                  <span style="color: var(--accent-danger);">*</span> Harga
+                  <div style="font-size: 10px; font-weight: 500; opacity: 0.72;">Harga normal Shopee</div>
+                </th>
+                <th style="min-width: 145px;">
                   HPP Total (Rp)
                   <div style="font-size: 10px; font-weight: 500; opacity: 0.72;">Kosong = Default</div>
                 </th>
                 <th style="min-width: 185px;">SKU / Info Shopee</th>
-                <th v-if="activeSisiGroup" style="min-width: 210px;">
+                <th v-if="activeSisiGroup" style="min-width: 200px;">
                   Sisi Sablon (Otomatis)
                 </th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="row in templateRows"
-                :key="row.localId"
-                :class="{ 'is-bulk-highlight': bulkFilterKey !== '__all__' && matchesBulkFilter(row) }"
-              >
-                <!-- Kolom Dinamis untuk Setiap Nama Variant -->
-                <td v-for="(grp, gIdx) in activeGroups" :key="grp.localId">
-                  <div v-if="gIdx === 0" class="shopee-matrix-var1-cell">
-                    <img
-                      v-if="row.imageUrl"
-                      :src="row.imageUrl"
-                      :alt="row.tierValues[0] || row.namaTemplate"
-                      class="shopee-matrix-thumb"
-                      referrerpolicy="no-referrer"
-                    />
-                    <span v-else class="shopee-matrix-thumb-placeholder">
-                      <span class="material-symbols-rounded" style="font-size: 16px;">image</span>
-                    </span>
-                    <div>
-                      <div class="shopee-matrix-var-name">{{ row.tierValues[0] || row.namaTemplate }}</div>
-                      <div v-if="activeGroups.length === 1 && row.modelSku" class="form-hint" style="font-size: 11px;">
-                        SKU: {{ row.modelSku }}
-                      </div>
+              <template v-for="grp in matrixRowGroups" :key="grp.key">
+                <tr
+                  v-for="(row, rIdx) in grp.rows"
+                  :key="row.localId"
+                  :class="{ 'is-bulk-highlight': bulkFilterKey !== '__all__' && matchesBulkFilter(row) }"
+                >
+                  <!-- Kolom Variasi 1 (Merged Vertikal / Rowspan ala Shopee) -->
+                  <td
+                    v-if="rIdx === 0"
+                    :rowspan="grp.rows.length"
+                    class="shopee-matrix-var1-span"
+                  >
+                    <div class="shopee-matrix-var1-stack">
+                      <div class="shopee-matrix-var-name">{{ grp.var1Label }}</div>
+                      <img
+                        v-if="grp.var1ImageUrl"
+                        :src="grp.var1ImageUrl"
+                        :alt="grp.var1Label"
+                        class="shopee-matrix-var1-thumb"
+                        referrerpolicy="no-referrer"
+                      />
+                      <span v-else class="shopee-matrix-var1-thumb-placeholder">
+                        <span class="material-symbols-rounded" style="font-size: 20px;">image</span>
+                      </span>
                     </div>
-                  </div>
-                  <span v-else class="shopee-matrix-var2-pill">
-                    {{ row.tierValues[gIdx] || '-' }}
-                  </span>
-                </td>
+                  </td>
 
-                <!-- Kolom HPP (Rp) -->
-                <td>
-                  <div class="input-prefix-wrap shopee-matrix-hpp-wrap">
-                    <span class="input-prefix-label">Rp</span>
+                  <!-- Kolom Variasi 2 -->
+                  <td v-if="activeGroups.length >= 2" class="shopee-matrix-var2-cell">
+                    <span>{{ row.var2Display }}</span>
+                  </td>
+
+                  <!-- Kolom * Harga Shopee (Editable) -->
+                  <td>
+                    <div class="input-prefix-wrap shopee-matrix-price-wrap">
+                      <span class="input-prefix-label">Rp</span>
+                      <input
+                        v-model.number="row.price"
+                        type="number"
+                        min="0"
+                        step="100"
+                        class="form-control shopee-matrix-input"
+                        placeholder="0"
+                        :disabled="saving"
+                      />
+                    </div>
+                    <div
+                      v-if="row.promoPrice > 0 && row.price > 0 && row.promoPrice < row.price"
+                      class="shopee-promo-chip"
+                      title="Harga promo aktif di Shopee saat ini"
+                    >
+                      Promo: {{ formatRupiah(row.promoPrice) }}
+                    </div>
+                  </td>
+
+                  <!-- Kolom HPP (Rp) -->
+                  <td>
+                    <div class="input-prefix-wrap shopee-matrix-hpp-wrap">
+                      <span class="input-prefix-label">Rp</span>
+                      <input
+                        v-model="row.hppPerPcs"
+                        type="number"
+                        min="0"
+                        step="100"
+                        class="form-control shopee-matrix-input"
+                        placeholder="Default"
+                        :disabled="saving"
+                      />
+                    </div>
+                  </td>
+
+                  <!-- Kolom SKU / Stok / Model ID -->
+                  <td>
                     <input
-                      v-model="row.hppPerPcs"
-                      type="number"
-                      min="0"
-                      step="100"
+                      v-model="row.modelSku"
+                      type="text"
                       class="form-control shopee-matrix-input"
-                      placeholder="Default"
+                      placeholder="Kode variasi / SKU"
                       :disabled="saving"
                     />
-                  </div>
-                </td>
-
-                <!-- Kolom SKU / Harga Shopee / Model ID -->
-                <td>
-                  <input
-                    v-model="row.modelSku"
-                    type="text"
-                    class="form-control shopee-matrix-input"
-                    placeholder="SKU varian (opsional)"
-                    :disabled="saving"
-                  />
-                  <div class="shopee-matrix-meta-row">
-                    <span v-if="row.price > 0" class="shopee-meta-chip is-price" title="Harga dari Shopee">
-                      {{ formatRupiah(row.price) }}
-                    </span>
-                    <span v-if="row.stock > 0" class="shopee-meta-chip" title="Stok Shopee">
-                      Stok: {{ row.stock }}
-                    </span>
-                    <span
-                      v-for="(mId, mIdx) in (row.shopeeModelIds || [])"
-                      :key="mId"
-                      class="shopee-meta-chip is-model"
-                    >
-                      <span>ID: {{ mId }}</span>
-                      <button
-                        type="button"
-                        class="shopee-meta-chip-x"
-                        title="Lepas ikatan Model ID ini"
-                        :disabled="saving"
-                        @click="row.shopeeModelIds.splice(mIdx, 1)"
+                    <div class="shopee-matrix-meta-row">
+                      <span v-if="row.stock > 0" class="shopee-meta-chip" title="Stok Shopee">
+                        Stok: {{ row.stock }}
+                      </span>
+                      <span
+                        v-for="(mId, mIdx) in (row.shopeeModelIds || [])"
+                        :key="mId"
+                        class="shopee-meta-chip is-model"
                       >
-                        &times;
-                      </button>
-                    </span>
-                  </div>
-                  <input
-                    v-model="row.shopeeKeywordsText"
-                    type="text"
-                    class="form-control shopee-matrix-kw-input"
-                    placeholder="Alias Shopee (pisah koma)"
-                    :disabled="saving"
-                  />
-                </td>
+                        <span>ID: {{ mId }}</span>
+                        <button
+                          type="button"
+                          class="shopee-meta-chip-x"
+                          title="Lepas ikatan Model ID ini"
+                          :disabled="saving"
+                          @click="row.shopeeModelIds.splice(mIdx, 1)"
+                        >
+                          &times;
+                        </button>
+                      </span>
+                    </div>
+                    <input
+                      v-model="row.shopeeKeywordsText"
+                      type="text"
+                      class="form-control shopee-matrix-kw-input"
+                      placeholder="Alias Shopee (pisah koma)"
+                      :disabled="saving"
+                    />
+                  </td>
 
-                <!-- Kolom Inherited Sisi Sablon (Read-only Preview dari Active Group) -->
-                <td v-if="activeSisiGroup">
-                  <div v-if="row.sisiList && row.sisiList.length" class="shopee-side-chips-wrap">
-                    <span
-                      v-for="(side, sIdx) in row.sisiList"
-                      :key="side + '_' + sIdx"
-                      class="shopee-side-chip"
-                    >
-                      <span>{{ side }}</span>
+                  <!-- Kolom Inherited Sisi Sablon (Read-only Preview dari Active Group) -->
+                  <td v-if="activeSisiGroup">
+                    <div v-if="row.sisiList && row.sisiList.length" class="shopee-side-chips-wrap">
+                      <span
+                        v-for="(side, sIdx) in row.sisiList"
+                        :key="side + '_' + sIdx"
+                        class="shopee-side-chip"
+                      >
+                        <span>{{ side }}</span>
+                      </span>
+                    </div>
+                    <span v-else class="form-hint" style="color: var(--accent-danger); font-size: 11.5px;">
+                      Isi sisi pada child "{{ getRowActiveSisiChildLabel(row) }}" di atas
                     </span>
-                  </div>
-                  <span v-else class="form-hint" style="color: var(--accent-danger); font-size: 11.5px;">
-                    Isi sisi pada child "{{ getRowActiveSisiChildLabel(row) }}" di atas
-                  </span>
-                </td>
-              </tr>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -912,6 +1012,7 @@
 import { ZcpMasterService } from '../services/masterService.js';
 
 var MAX_COMBINATIONS = 500;
+var MAX_VARIANT_GROUPS = 2;
 var uidSeq = 1;
 function nextUid(prefix) {
   uidSeq += 1;
@@ -1025,6 +1126,7 @@ function makeMatrixRow(namaTemplate, sideValues, persistentId, extra) {
     tierValues: Array.isArray(ex.tierValues) ? ex.tierValues.slice() : [],
     modelSku: String(ex.modelSku || ''),
     price: Number(ex.price) > 0 ? Math.round(Number(ex.price)) : 0,
+    promoPrice: Number(ex.promoPrice) > 0 ? Math.round(Number(ex.promoPrice)) : 0,
     stock: Number(ex.stock) > 0 ? Math.round(Number(ex.stock)) : 0,
     hppPerPcs:
       ex.hppPerPcs !== undefined && ex.hppPerPcs !== null && ex.hppPerPcs !== ''
@@ -1073,6 +1175,8 @@ export default {
       snapshotKategoriId: '',
       snapshotKategoriName: '',
       hppDefault: 0,
+      hargaDefault: 0,
+      promoPrice: 0,
       galleryImages: [],
       newImageUrl: '',
       variantGroups: [],
@@ -1082,6 +1186,7 @@ export default {
       autoCreatedFromShopee: false,
       shopeeSectionOpen: false,
       bulkFilterKey: '__all__',
+      bulkPrice: '',
       bulkHpp: '',
       formError: '',
       saving: false
@@ -1155,7 +1260,87 @@ export default {
       return opts;
     },
     canApplyBulk: function () {
-      return this.bulkHpp !== '' && this.bulkHpp !== null && this.bulkHpp !== undefined;
+      var hasHpp = this.bulkHpp !== '' && this.bulkHpp !== null && this.bulkHpp !== undefined;
+      var hasPrice = this.bulkPrice !== '' && this.bulkPrice !== null && this.bulkPrice !== undefined;
+      return hasHpp || hasPrice;
+    },
+    canAddVariantGroup: function () {
+      return this.variantGroups.length < MAX_VARIANT_GROUPS;
+    },
+    hasLegacyExcessGroups: function () {
+      return this.variantGroups.length > MAX_VARIANT_GROUPS;
+    },
+    matrixPriceRangeText: function () {
+      var prices = [];
+      (this.templateRows || []).forEach(function (r) {
+        var pv = Math.round(Number(r && r.price) || 0);
+        if (pv > 0) prices.push(pv);
+      });
+      if (!prices.length) return '';
+      var minP = Math.min.apply(null, prices);
+      var maxP = Math.max.apply(null, prices);
+      if (minP === maxP) return this.formatRupiah(minP);
+      return this.formatRupiah(minP) + ' – ' + this.formatRupiah(maxP);
+    },
+    matrixRowGroups: function () {
+      var groups = this.activeGroups;
+      var rows = this.templateRows || [];
+      if (!groups.length || !rows.length) return [];
+
+      var g0 = groups[0];
+      var g0ImgMap = {};
+      (g0.options || []).forEach(function (o) {
+        var k = String(o.label || '').trim().toLowerCase();
+        var img = String(o.imageUrl || '').trim();
+        if (k && img && !g0ImgMap[k]) {
+          g0ImgMap[k] = img;
+        }
+      });
+
+      if (groups.length === 1) {
+        return rows.map(function (row) {
+          var lbl = String((row.tierValues && row.tierValues[0]) || row.namaTemplate || '-').trim();
+          var img = g0ImgMap[lbl.toLowerCase()] || String(row.imageUrl || '').trim();
+          return {
+            key: 'single_' + row.localId,
+            var1Label: lbl,
+            var1ImageUrl: img,
+            rows: [Object.assign(row, { var2Display: '' })]
+          };
+        });
+      }
+
+      var map = {};
+      var order = [];
+      rows.forEach(function (row) {
+        var v1 = String(
+          (row.variantAttributes && row.variantAttributes[g0.name]) ||
+            (row.tierValues && row.tierValues[0]) ||
+            row.namaTemplate ||
+            '-'
+        ).trim();
+        var k = v1.toLowerCase();
+        if (!map[k]) {
+          map[k] = {
+            key: 'grp_' + k,
+            var1Label: v1,
+            var1ImageUrl: g0ImgMap[k] || String(row.imageUrl || '').trim(),
+            rows: []
+          };
+          order.push(k);
+        } else if (!map[k].var1ImageUrl && row.imageUrl) {
+          map[k].var1ImageUrl = String(row.imageUrl).trim();
+        }
+        var v2 = Array.isArray(row.tierValues) && row.tierValues.length > 1
+          ? row.tierValues.slice(1).join(' / ')
+          : '-';
+        row.var2Display = v2;
+        map[k].rows.push(row);
+      });
+
+      return order.map(function (k) {
+        return map[k];
+      });
     }
   },
   watch: {
@@ -1194,6 +1379,7 @@ export default {
       this.formError = '';
       this.newImageUrl = '';
       this.bulkFilterKey = '__all__';
+      this.bulkPrice = '';
       this.bulkHpp = '';
 
       if (this.mode === 'edit' && this.produk && this.produk.id) {
@@ -1215,6 +1401,8 @@ export default {
         this.snapshotKategoriId = item.kategoriId || '';
         this.snapshotKategoriName = item.namaKategori || '';
         this.hppDefault = Number(item.hppDefault) || 0;
+        this.hargaDefault = Number(item.hargaDefault) || 0;
+        this.promoPrice = Number(item.promoPrice) || 0;
 
         // Build deduplicated gallery images, keeping imageUrl first
         var imgs = [];
@@ -1406,6 +1594,7 @@ export default {
             tierValues: tv,
             modelSku: tpl.modelSku,
             price: tpl.price,
+            promoPrice: tpl.promoPrice || 0,
             stock: tpl.stock,
             hppPerPcs: tpl.hppPerPcs,
             shopeeModelIds: tpl.shopeeModelIds,
@@ -1425,6 +1614,8 @@ export default {
         this.snapshotKategoriId = '';
         this.snapshotKategoriName = '';
         this.hppDefault = 0;
+        this.hargaDefault = 0;
+        this.promoPrice = 0;
         this.galleryImages = [];
         // Start with 1 ready Nama Variant group so user immediately sees the Shopee-style Variant Tree
         this.variantGroups = [makeVariantGroup('', [], false, 'vg_1')];
@@ -1499,6 +1690,13 @@ export default {
 
     /* ---------- Variant Tree & Exclusive Per-Group Dengan Sisi Handlers ---------- */
     addVariantGroup: function () {
+      if (this.variantGroups.length >= MAX_VARIANT_GROUPS) {
+        this.$emit('notify', {
+          type: 'warning',
+          message: 'Maksimal 2 grup variasi per produk sesuai format Shopee.'
+        });
+        return;
+      }
       var nextNum = this.variantGroups.length + 1;
       var defaultName =
         this.variantGroups.length === 0
@@ -1662,14 +1860,32 @@ export default {
         combos = next;
       }
 
-      // Index existing rows by comboKey, tierValues key, and namaTemplate (case-insensitive)
+      // Index existing rows by comboKey, canonical variantAttributes, tierValues (normal & reversed), and namaTemplate
+      var makeAttrSig = function (attrs) {
+        if (!attrs || typeof attrs !== 'object') return '';
+        var keys = Object.keys(attrs).sort(function (a, b) {
+          return a.toLowerCase().localeCompare(b.toLowerCase());
+        });
+        if (!keys.length) return '';
+        return keys
+          .map(function (k) {
+            return k.trim().toLowerCase() + '=' + String(attrs[k] || '').trim().toLowerCase();
+          })
+          .join('&');
+      };
       var byComboKey = {};
+      var byAttrSig = {};
       var byTierKey = {};
       var byNameKey = {};
       this.templateRows.forEach(function (row) {
         if (row.comboKey) byComboKey[row.comboKey] = row;
+        var aSig = makeAttrSig(row.variantAttributes);
+        if (aSig) byAttrSig[aSig] = row;
         if (Array.isArray(row.tierValues) && row.tierValues.length) {
           byTierKey[row.tierValues.join('|').toLowerCase()] = row;
+          if (row.tierValues.length > 1) {
+            byTierKey[row.tierValues.slice().reverse().join('|').toLowerCase()] = row;
+          }
         }
         var nKey = (row.namaTemplate || '').trim().toLowerCase();
         if (nKey) byNameKey[nKey] = row;
@@ -1679,13 +1895,17 @@ export default {
       var self = this;
       this.templateRows = combos.map(function (c) {
         var comboKey = c.optIds.join('::');
+        var attrSig = makeAttrSig(c.attrs);
         var tierKey = c.values.join('|').toLowerCase();
+        var revTierKey = c.values.length > 1 ? c.values.slice().reverse().join('|').toLowerCase() : '';
         var comboName = c.values.join(', ');
         var nameKey = comboName.toLowerCase();
 
         var existing =
           (byComboKey[comboKey] && !usedRows[byComboKey[comboKey].localId] ? byComboKey[comboKey] : null) ||
+          (attrSig && byAttrSig[attrSig] && !usedRows[byAttrSig[attrSig].localId] ? byAttrSig[attrSig] : null) ||
           (byTierKey[tierKey] && !usedRows[byTierKey[tierKey].localId] ? byTierKey[tierKey] : null) ||
+          (revTierKey && byTierKey[revTierKey] && !usedRows[byTierKey[revTierKey].localId] ? byTierKey[revTierKey] : null) ||
           (byNameKey[nameKey] && !usedRows[byNameKey[nameKey].localId] ? byNameKey[nameKey] : null);
 
         var rowDenganSisi = Boolean(activeSisiGrp && c.inheritedSides.length > 0);
@@ -1731,20 +1951,30 @@ export default {
       var optLabel = parts.slice(1).join('::');
       return Boolean(row.variantAttributes && row.variantAttributes[gName] === optLabel);
     },
-    applyBulkHppToMatrix: function () {
+    applyBulkValuesToMatrix: function () {
       if (!this.canApplyBulk) return;
-      var cleanHpp = Math.max(0, Math.round(Number(this.bulkHpp) || 0));
+      var applyHpp = this.bulkHpp !== '' && this.bulkHpp !== null && this.bulkHpp !== undefined;
+      var applyPrice = this.bulkPrice !== '' && this.bulkPrice !== null && this.bulkPrice !== undefined;
+      var cleanHpp = applyHpp ? Math.max(0, Math.round(Number(this.bulkHpp) || 0)) : 0;
+      var cleanPrice = applyPrice ? Math.max(0, Math.round(Number(this.bulkPrice) || 0)) : 0;
       var affected = 0;
       var self = this;
       this.templateRows.forEach(function (row) {
         if (!self.matchesBulkFilter(row)) return;
-        row.hppPerPcs = cleanHpp;
+        if (applyHpp) row.hppPerPcs = cleanHpp;
+        if (applyPrice) row.price = cleanPrice;
         affected += 1;
       });
+      var parts = [];
+      if (applyPrice) parts.push('Harga ' + this.formatRupiah(cleanPrice));
+      if (applyHpp) parts.push('HPP ' + this.formatRupiah(cleanHpp));
       this.$emit('notify', {
         type: 'success',
-        message: 'HPP ' + this.formatRupiah(cleanHpp) + ' diterapkan ke ' + affected + ' kombinasi.'
+        message: parts.join(' & ') + ' diterapkan ke ' + affected + ' kombinasi.'
       });
+    },
+    applyBulkHppToMatrix: function () {
+      this.applyBulkValuesToMatrix();
     },
 
     /* ---------- Validation & Save ---------- */
@@ -1868,6 +2098,13 @@ export default {
         }
       }
 
+      if (cleanVariantGroups.length > MAX_VARIANT_GROUPS) {
+        this.formError =
+          'Maksimal ' + MAX_VARIANT_GROUPS + ' grup variasi per produk sesuai format Shopee (Variasi 1 & Variasi 2). Hapus atau rapikan grup berlebih sebelum menyimpan.';
+        this.scrollToError();
+        return;
+      }
+
       // Sync matrix one final time so templateRows strictly match cleanVariantGroups
       if (cleanVariantGroups.length > 0) {
         this.syncMatrixFromGroups();
@@ -1916,6 +2153,7 @@ export default {
           tierValues: Array.isArray(tpl.tierValues) ? tpl.tierValues : [],
           modelSku: (tpl.modelSku || '').trim(),
           price: Number(tpl.price) > 0 ? Math.round(Number(tpl.price)) : 0,
+          promoPrice: Number(tpl.promoPrice) > 0 ? Math.round(Number(tpl.promoPrice)) : 0,
           stock: Number(tpl.stock) > 0 ? Math.round(Number(tpl.stock)) : 0,
           hppPerPcs:
             tpl.hppPerPcs !== '' && tpl.hppPerPcs !== null && tpl.hppPerPcs !== undefined
@@ -1952,6 +2190,8 @@ export default {
         denganSisi: derivedDenganSisi,
         variantGroups: cleanVariantGroups,
         hppDefault: Math.max(0, Math.round(Number(this.hppDefault) || 0)),
+        hargaDefault: Math.max(0, Math.round(Number(this.hargaDefault) || 0)),
+        promoPrice: Math.max(0, Math.round(Number(this.promoPrice) || 0)),
         shopeeItemIds: parseCommaList(this.shopeeItemIdsText),
         shopeeKeywords: parseCommaList(this.shopeeKeywordsText),
         autoCreatedFromShopee: Boolean(this.isEditMode && this.autoCreatedFromShopee),
