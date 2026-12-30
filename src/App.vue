@@ -421,6 +421,7 @@
         @shopee-config-updated="onShopeeConfigUpdated"
         @sync-shopee="runShopeeSync({ source: 'manual_settings', allTime: true, fullSync: true })"
         @produk-imported="onProdukImportedFromSettings"
+        @avg-fees-updated="shopeeProductAvgFees = $event"
         @pesanan-cleared="onAllPesananCleared"
         @produk-cleared="onAllProdukCleared"
       ></pengaturan-view>

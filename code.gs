@@ -2806,6 +2806,27 @@ function fetchShopeeCatalog(options) {
                 }
               }
             }
+            if (!tierValues.length && extractedTiers && extractedTiers.optionIdMap) {
+              var optIdList = [];
+              if (md.variation_option_id !== undefined && md.variation_option_id !== null) {
+                optIdList.push(String(md.variation_option_id).trim());
+              }
+              if (Array.isArray(md.variation_option_id_list)) {
+                for (var oi = 0; oi < md.variation_option_id_list.length; oi++) {
+                  optIdList.push(String(md.variation_option_id_list[oi] || "").trim());
+                }
+              }
+              for (var oj = 0; oj < optIdList.length; oj++) {
+                var mappedOpt = extractedTiers.optionIdMap[optIdList[oj]];
+                if (mappedOpt && mappedOpt.label) {
+                  tierValues.push(mappedOpt.label);
+                  variantAttributes[mappedOpt.tierName] = mappedOpt.label;
+                  if (!variantImageUrl && mappedOpt.imageUrl) {
+                    variantImageUrl = mappedOpt.imageUrl;
+                  }
+                }
+              }
+            }
             if (!variantImageUrl) {
               variantImageUrl = spResolveShopeeImageFromObj(md) || imageUrl;
             }
@@ -6738,9 +6759,19 @@ function testExportShopeeProductsToFirestore() {
  * SINKRONISASI & UBAH HARGA PRODUK SHOPEE
  * ===================================================================== */
 
+function spCompactMatchKey(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
 /**
- * Mencocokkan model Shopee ke indeks baris templateSisi existing.
- * Prioritas: shopeeModelIds -> exact normalized namaTemplate -> tierValues (urutan normal / terbalik).
+ * Mencocokkan model Shopee ke indeks baris templateSisi existing (5 lapis):
+ * 1) shopeeModelIds
+ * 2) exact normalized namaTemplate
+ * 3) tierValues (urutan normal / terbalik)
+ * 4) compact alfanumerik (abaikan spasi, '+', '-', '/', dll.)
+ * 5) subset 1-tier (mis. model ["LOGO", "M"] cocok unik ke template 1-tier "LOGO")
  */
 function spFindMatchingTemplateIndexForModel(templates, model) {
   var list = Array.isArray(templates) ? templates : [];
@@ -6784,6 +6815,65 @@ function spFindMatchingTemplateIndexForModel(templates, model) {
       if (eKey === tierKey || eKey === revTierKey) {
         return t;
       }
+    }
+  }
+
+  var compactName = spCompactMatchKey(
+    model.modelName || (mTiers.length ? mTiers.join("") : ""),
+  );
+  if (compactName) {
+    for (var c = 0; c < list.length; c++) {
+      if (spCompactMatchKey(list[c].namaTemplate || "") === compactName) {
+        return c;
+      }
+      var cTiers = Array.isArray(list[c].tierValues) ? list[c].tierValues : [];
+      if (
+        cTiers.length &&
+        (spCompactMatchKey(cTiers.join("")) === compactName ||
+          spCompactMatchKey(cTiers.slice().reverse().join("")) === compactName)
+      ) {
+        return c;
+      }
+    }
+  }
+
+  // Lapis 5: fallback subset 1-tier (tepat 1 template 1-tier yang cocok dengan salah satu tier model Shopee)
+  if (mTiers.length >= 2) {
+    var compactMTiers = mTiers.map(function (v) {
+      return spCompactMatchKey(v);
+    }).filter(Boolean);
+    var subsetMatches = [];
+    for (var s = 0; s < list.length; s++) {
+      var sTpl = list[s] || {};
+      var sName = String(sTpl.namaTemplate || "").trim();
+      var sTiers = Array.isArray(sTpl.tierValues) ? sTpl.tierValues : [];
+      if (!sName || sName.indexOf(",") !== -1 || sTiers.length > 1) {
+        continue;
+      }
+      var sNorm = spNormalizeText(sName);
+      var sComp = spCompactMatchKey(sName);
+      var isSubsetHit = false;
+      for (var mt = 0; mt < mTiers.length; mt++) {
+        if (mTiers[mt] === sNorm) {
+          isSubsetHit = true;
+          break;
+        }
+      }
+      if (!isSubsetHit && sComp) {
+        for (var cmt = 0; cmt < compactMTiers.length; cmt++) {
+          if (compactMTiers[cmt] === sComp) {
+            isSubsetHit = true;
+            break;
+          }
+        }
+      }
+      if (isSubsetHit) {
+        subsetMatches.push(s);
+        if (subsetMatches.length > 1) break;
+      }
+    }
+    if (subsetMatches.length === 1) {
+      return subsetMatches[0];
     }
   }
 
@@ -6839,6 +6929,10 @@ function syncShopeePricesToFirestore(options) {
     var updatedVariants = 0;
     var unchangedProducts = 0;
     var unmatchedShopeeItems = 0;
+    var unmatchedVariantsCount = 0;
+    var matchedItemIds = [];
+    var matchedItemIdSet = {};
+    var issueProducts = [];
 
     if (catalogItems.length > 0) {
       var existingProdukList = fsListCollection("master_produk");
@@ -6854,6 +6948,11 @@ function syncShopeePricesToFirestore(options) {
             continue;
           }
           matchedProducts += 1;
+          var itemIdKey = item.itemId ? String(item.itemId).trim() : "";
+          if (itemIdKey && !matchedItemIdSet[itemIdKey]) {
+            matchedItemIdSet[itemIdKey] = true;
+            matchedItemIds.push(itemIdKey);
+          }
 
           var existingItemIds = Array.isArray(existing.shopeeItemIds)
             ? existing.shopeeItemIds
@@ -6868,12 +6967,18 @@ function syncShopeePricesToFirestore(options) {
 
           if (models.length > 0) {
             var docChanged = itemIdAdded;
+            var unmatchedModelNames = [];
 
             for (var m = 0; m < models.length; m++) {
               var md = models[m];
               if (!md) continue;
               var tIdx = spFindMatchingTemplateIndexForModel(existingTpls, md);
-              if (tIdx === -1) continue;
+              if (tIdx === -1) {
+                unmatchedModelNames.push(
+                  String(md.modelName || md.modelId || "Varian #" + (m + 1)),
+                );
+                continue;
+              }
 
               var tpl = existingTpls[tIdx];
               var nextPrice = Math.max(0, Math.round(Number(md.price) || 0));
@@ -6921,6 +7026,23 @@ function syncShopeePricesToFirestore(options) {
               updatedProducts += 1;
             } else {
               unchangedProducts += 1;
+            }
+
+            if (unmatchedModelNames.length > 0) {
+              unmatchedVariantsCount += unmatchedModelNames.length;
+              if (issueProducts.length < 30) {
+                issueProducts.push({
+                  produkId: existing.id,
+                  namaProduk: existing.namaProduk || item.itemName || "",
+                  itemId: itemIdKey,
+                  reason:
+                    unmatchedModelNames.length +
+                    " varian Shopee tidak cocok dengan Master Produk (" +
+                    unmatchedModelNames.slice(0, 3).join(", ") +
+                    (unmatchedModelNames.length > 3 ? ", ..." : "") +
+                    ")",
+                });
+              }
             }
           } else {
             var nextHargaDef = Math.max(0, Math.round(Number(item.price) || 0));
@@ -6990,10 +7112,13 @@ function syncShopeePricesToFirestore(options) {
       totalFetched: catalogItems.length,
       totalCount: Number(catalog.totalCount) || catalogItems.length,
       matchedProducts: matchedProducts,
+      matchedItemIds: matchedItemIds,
       updatedProducts: updatedProducts,
       updatedVariants: updatedVariants,
       unchangedProducts: unchangedProducts,
       unmatchedShopeeItems: unmatchedShopeeItems,
+      unmatchedVariantsCount: unmatchedVariantsCount,
+      issueProducts: issueProducts,
       hasNextPage: Boolean(catalog.hasNextPage),
       nextOffset: Number(catalog.nextOffset) || 0,
       errors: errors,
@@ -7055,14 +7180,20 @@ function getShopeeLiveItemPrices(itemIds) {
     (baseRes && baseRes.response && baseRes.response.item_list) || [];
   var items = [];
   var errors = [];
+  var returnedIds = {};
 
   for (var b = 0; b < baseList.length; b++) {
     var info = baseList[b] || {};
     var idStr = info.item_id ? String(info.item_id).trim() : "";
+    if (idStr) {
+      returnedIds[idStr] = true;
+    }
+    var itemStatusStr = String(info.item_status || "").toUpperCase().trim();
     var basePrice = spExtractShopeeOriginalPrice(info.price_info, 0);
     var basePromoPrice = spExtractShopeePromoPrice(info.price_info, basePrice);
     var baseStock = spExtractShopeeStock(info);
     var models = [];
+    var modelFetchFailed = false;
 
     if (idStr && info.has_model !== false) {
       try {
@@ -7095,6 +7226,24 @@ function getShopeeLiveItemPrices(itemIds) {
               variantAttributes[lk.name] = lbl;
             }
           }
+          if (!tierValues.length && extractedTiers && extractedTiers.optionIdMap) {
+            var optIdArr = [];
+            if (md.variation_option_id !== undefined && md.variation_option_id !== null) {
+              optIdArr.push(String(md.variation_option_id).trim());
+            }
+            if (Array.isArray(md.variation_option_id_list)) {
+              for (var oi = 0; oi < md.variation_option_id_list.length; oi++) {
+                optIdArr.push(String(md.variation_option_id_list[oi] || "").trim());
+              }
+            }
+            for (var oj = 0; oj < optIdArr.length; oj++) {
+              var mOpt = extractedTiers.optionIdMap[optIdArr[oj]];
+              if (mOpt && mOpt.label) {
+                tierValues.push(mOpt.label);
+                variantAttributes[mOpt.tierName] = mOpt.label;
+              }
+            }
+          }
           var mdName = spCleanName(md.model_name || "", 120);
           if (!mdName && tierValues.length) {
             mdName = spCleanName(tierValues.join(", "), 120);
@@ -7113,6 +7262,7 @@ function getShopeeLiveItemPrices(itemIds) {
           });
         }
       } catch (mErr) {
+        modelFetchFailed = true;
         if (info.has_model === true) {
           errors.push(
             "Gagal ambil model item " +
@@ -7124,15 +7274,36 @@ function getShopeeLiveItemPrices(itemIds) {
       }
     }
 
+    if (info.has_model === true && models.length === 0 && !modelFetchFailed) {
+      errors.push(
+        "Item ID " +
+          idStr +
+          " (" +
+          spCleanName(info.item_name || "", 80) +
+          ") memiliki variasi di Shopee, tetapi daftar model kosong atau gagal diambil.",
+      );
+    }
+
     items.push({
       itemId: idStr,
       itemName: spCleanName(info.item_name || "", 200),
+      itemStatus: itemStatusStr,
       hasModel: Boolean(info.has_model || models.length > 0),
       price: basePrice,
       promoPrice: basePromoPrice,
       stock: baseStock,
       models: models,
     });
+  }
+
+  for (var c = 0; c < cleanIds.length; c++) {
+    if (!returnedIds[cleanIds[c]]) {
+      errors.push(
+        "Item ID " +
+          cleanIds[c] +
+          " tidak ditemukan di Shopee (mungkin dihapus, diblokir, atau milik toko lain).",
+      );
+    }
   }
 
   return {
@@ -7571,6 +7742,62 @@ function spComputeAvgFeeStatsFromEntries(entries, escrowMap, sampleLimit) {
   };
 }
 
+function spBuildHistoryOrdersOut(selected, escrowMap) {
+  var list = Array.isArray(selected) ? selected : [];
+  var out = [];
+  for (var k = 0; k < list.length; k++) {
+    var ent = list[k];
+    if (!ent || !ent.order || !ent.order.order_sn) continue;
+    var ord = ent.order;
+    var sn = String(ord.order_sn).trim();
+    var fin = spExtractOrderEscrowSummary(ord, escrowMap[sn]);
+    var matchedItems = Array.isArray(ent.matchedItems) ? ent.matchedItems : [];
+    var qty = 0;
+    var varParts = [];
+    var itemsSummary = [];
+
+    for (var m = 0; m < matchedItems.length; m++) {
+      var mi = matchedItems[m] || {};
+      var mQty = Math.max(
+        0,
+        Number(mi.model_quantity_purchased || mi.quantity || 1) || 0,
+      );
+      qty += mQty;
+      var mName = spCleanName(mi.model_name || "", 100);
+      varParts.push(mName ? mQty + "x " + mName : mQty + " pcs");
+      itemsSummary.push({
+        itemId: mi.item_id ? String(mi.item_id).trim() : "",
+        modelId: mi.model_id ? String(mi.model_id).trim() : "",
+        modelName: mName,
+        qty: mQty,
+      });
+    }
+
+    var stCode = String(ord.order_status || "").toUpperCase().trim();
+    out.push({
+      orderSn: sn,
+      buyerName: String(ord.buyer_username || "-"),
+      statusCode: stCode,
+      statusLabel: spMapShopeeStatusLabel(stCode),
+      createTime: Number(ent.createTime || ord.create_time) || 0,
+      qty: qty,
+      items: itemsSummary,
+      variantSummary: varParts.join(", "),
+      isMultiProductOrder: Boolean(ent.isMultiProductOrder),
+      grossSales: fin.grossSales,
+      totalShopeeDeductions: fin.totalShopeeDeductions,
+      escrowAmount: fin.escrowAmount,
+      escrowStatus: fin.escrowStatus,
+      feePercent: fin.feePercent,
+      commissionFee: fin.commissionFee,
+      serviceFee: fin.serviceFee,
+      sellerTransactionFee: fin.sellerTransactionFee,
+      orderProcessingFee: fin.orderProcessingFee,
+    });
+  }
+  return out;
+}
+
 /**
  * Mengambil riwayat pesanan (10 / 30 / 50 / 70 / 100) untuk 1 produk langsung dari API Shopee.
  */
@@ -7602,7 +7829,7 @@ function fetchShopeeProductOrderHistory(payload) {
     accessToken,
     {
       maxLookbackDays: input.maxLookbackDays || 180,
-      maxRuntimeMs: 45000,
+      maxRuntimeMs: 210000,
     },
     function (batch) {
       for (var b = 0; b < batch.length; b++) {
@@ -7659,77 +7886,62 @@ function fetchShopeeProductOrderHistory(payload) {
   var escrowResult = fetchShopeeEscrowBatch(selectedSns, accessToken);
   var escrowMap = escrowResult.escrowMap || {};
 
-  var ordersOut = [];
-  for (var k = 0; k < selected.length; k++) {
-    var ent = selected[k];
-    var ord = ent.order;
-    var sn = String(ord.order_sn).trim();
-    var fin = spExtractOrderEscrowSummary(ord, escrowMap[sn]);
-    var qty = 0;
-    var varParts = [];
-    var itemsSummary = [];
-
-    for (var m = 0; m < ent.matchedItems.length; m++) {
-      var mi = ent.matchedItems[m] || {};
-      var mQty = Math.max(
-        0,
-        Number(mi.model_quantity_purchased || mi.quantity || 1) || 0,
-      );
-      qty += mQty;
-      var mName = spCleanName(mi.model_name || "", 100);
-      varParts.push(mName ? mQty + "x " + mName : mQty + " pcs");
-      itemsSummary.push({
-        itemId: mi.item_id ? String(mi.item_id).trim() : "",
-        modelId: mi.model_id ? String(mi.model_id).trim() : "",
-        modelName: mName,
-        qty: mQty,
-      });
-    }
-
-    var stCode = String(ord.order_status || "").toUpperCase().trim();
-    ordersOut.push({
-      orderSn: sn,
-      buyerName: String(ord.buyer_username || "-"),
-      statusCode: stCode,
-      statusLabel: spMapShopeeStatusLabel(stCode),
-      createTime: ent.createTime,
-      qty: qty,
-      items: itemsSummary,
-      variantSummary: varParts.join(", "),
-      isMultiProductOrder: ent.isMultiProductOrder,
-      grossSales: fin.grossSales,
-      totalShopeeDeductions: fin.totalShopeeDeductions,
-      escrowAmount: fin.escrowAmount,
-      escrowStatus: fin.escrowStatus,
-      feePercent: fin.feePercent,
-      commissionFee: fin.commissionFee,
-      serviceFee: fin.serviceFee,
-      sellerTransactionFee: fin.sellerTransactionFee,
-      orderProcessingFee: fin.orderProcessingFee,
-    });
-  }
+  var ordersOut = spBuildHistoryOrdersOut(selected, escrowMap);
 
   var avgStats = spComputeAvgFeeStatsFromEntries(selected, escrowMap, sampleLimit);
 
-  // Perbarui cache rata-rata potongan untuk produk ini di Firestore (1 doc)
-  if (produkId && avgStats.sampleCount > 0) {
+  // Perbarui cache rata-rata potongan & riwayat pesanan (1 doc per produk) di Firestore
+  // Jangan timpa data yang lebih lengkap bila pemindaian terpotong batas waktu API (truncatedByBudget).
+  var cachePreserved = false;
+  if (produkId) {
     try {
       var fbCfg = getFirebaseServiceConfig();
       if (fbCfg.configured) {
-        var existingDoc = fsGetDoc("app_settings/shopee_product_avg_fees") || {};
-        var byProdukId =
-          existingDoc.byProdukId && typeof existingDoc.byProdukId === "object"
-            ? existingDoc.byProdukId
-            : {};
-        byProdukId[produkId] = avgStats;
-        fsSetDoc(
-          "app_settings/shopee_product_avg_fees",
-          {
-            byProdukId: byProdukId,
+        if (avgStats.sampleCount > 0) {
+          var existingDoc = fsGetDoc("app_settings/shopee_product_avg_fees") || {};
+          var byProdukId =
+            existingDoc.byProdukId && typeof existingDoc.byProdukId === "object"
+              ? existingDoc.byProdukId
+              : {};
+          var existingAvg = byProdukId[produkId];
+          var keepExistingAvg =
+            Boolean(scanInfo.truncatedByBudget) &&
+            existingAvg &&
+            Number(existingAvg.sampleCount) > Number(avgStats.sampleCount);
+          if (keepExistingAvg) {
+            cachePreserved = true;
+          } else {
+            byProdukId[produkId] = avgStats;
+            fsSetDoc(
+              "app_settings/shopee_product_avg_fees",
+              {
+                byProdukId: byProdukId,
+                updatedAt: fsTimestamp(),
+              },
+              ["byProdukId", "updatedAt"],
+            );
+          }
+        }
+        var existingHist = fsGetDoc("shopee_product_history/" + produkId);
+        var keepExistingHist =
+          Boolean(scanInfo.truncatedByBudget) &&
+          existingHist &&
+          Array.isArray(existingHist.orders) &&
+          existingHist.orders.length > ordersOut.length;
+        if (keepExistingHist) {
+          cachePreserved = true;
+        } else {
+          fsSetDoc("shopee_product_history/" + produkId, {
+            produkId: produkId,
+            orders: ordersOut,
+            avgStats: avgStats,
+            sampleLimit: sampleLimit,
+            truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
+            windowsScanned: Number(scanInfo.windowsScanned) || 0,
+            savedAt: new Date().toISOString(),
             updatedAt: fsTimestamp(),
-          },
-          ["byProdukId", "updatedAt"],
-        );
+          });
+        }
       }
     } catch (saveErr) {
       // Abaikan kegagalan cache agar riwayat API tetap kembali ke user
@@ -7740,8 +7952,9 @@ function fetchShopeeProductOrderHistory(payload) {
     orders: ordersOut,
     avgStats: avgStats,
     sampleLimit: sampleLimit,
-    windowsScanned: scanInfo.windowsScanned,
-    truncatedByBudget: scanInfo.truncatedByBudget,
+    windowsScanned: Number(scanInfo.windowsScanned) || 0,
+    truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
+    cachePreserved: cachePreserved,
   };
 }
 
@@ -7860,6 +8073,7 @@ function syncShopeeProductAverageFees(options) {
           if (!items.length) continue;
 
           var matchedPidMap = {};
+          var matchedItemsByPid = {};
           var unmatchedCount = 0;
           for (var j = 0; j < items.length; j++) {
             var it = items[j] || {};
@@ -7876,6 +8090,8 @@ function syncShopeeProductAverageFees(options) {
                 var mPid = foundPids[fp];
                 if (singleBuckets[mPid]) {
                   matchedPidMap[mPid] = true;
+                  if (!matchedItemsByPid[mPid]) matchedItemsByPid[mPid] = [];
+                  matchedItemsByPid[mPid].push(it);
                 }
               }
             } else {
@@ -7897,6 +8113,7 @@ function syncShopeeProductAverageFees(options) {
                 seenByProd[targetPid][sn] = true;
                 singleBuckets[targetPid].push({
                   order: ord,
+                  matchedItems: matchedItemsByPid[targetPid] || [],
                   isMultiProductOrder: false,
                 });
               }
@@ -7904,6 +8121,7 @@ function syncShopeeProductAverageFees(options) {
               seenByProd[targetPid][sn] = true;
               multiBuckets[targetPid].push({
                 order: ord,
+                matchedItems: matchedItemsByPid[targetPid] || [],
                 isMultiProductOrder: true,
               });
             }
@@ -7951,6 +8169,7 @@ function syncShopeeProductAverageFees(options) {
 
     var byProdukId = {};
     var totalProductsAnalyzed = 0;
+    var historySavedIso = new Date().toISOString();
     for (var r = 0; r < linkedProductIds.length; r++) {
       var rPid = linkedProductIds[r];
       var st = spComputeAvgFeeStatsFromEntries(
@@ -7961,6 +8180,20 @@ function syncShopeeProductAverageFees(options) {
       if (st.sampleCount > 0) {
         byProdukId[rPid] = st;
         totalProductsAnalyzed += 1;
+        // Simpan cache riwayat pesanan (1 dokumen per produk) agar buka modal instan tanpa loading API
+        try {
+          var histOrders = spBuildHistoryOrdersOut(selectedByProd[rPid], escrowMap);
+          fsSetDoc("shopee_product_history/" + rPid, {
+            produkId: rPid,
+            orders: histOrders,
+            avgStats: st,
+            sampleLimit: sampleLimit,
+            savedAt: historySavedIso,
+            updatedAt: fsTimestamp(),
+          });
+        } catch (histSaveErr) {
+          // Jangan hentikan sync rata-rata global bila 1 produk gagal simpan cache
+        }
       }
     }
 

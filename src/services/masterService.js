@@ -304,6 +304,8 @@ function mapProdukDoc(doc) {
     shopeeItemIds: normalizeStringIdArray(data.shopeeItemIds),
     shopeeKeywords: normalizeStringIdArray(data.shopeeKeywords),
     autoCreatedFromShopee: Boolean(data.autoCreatedFromShopee),
+    lastShopeePricePushAt: data.lastShopeePricePushAt || null,
+    shopeePricePushCount: normalizeNonNegativeNumber(data.shopeePricePushCount, false),
     templateSisi: templateSisi,
     namaSisi:
       !denganSisi
@@ -850,6 +852,13 @@ export const ZcpMasterService = {
     }
     if (src.promoPrice !== undefined && isFinite(Number(src.promoPrice))) {
       updateFields.promoPrice = normalizeNonNegativeNumber(src.promoPrice, false);
+    }
+    if (src.markShopeePricePushed === true) {
+      updateFields.lastShopeePricePushAt = ZcpFirebase.serverTimestamp();
+      updateFields.shopeePricePushCount = Math.max(
+        1,
+        normalizeNonNegativeNumber(src.prevPushCount, false) + 1
+      );
     }
 
     await db.collection(PRODUK_COLLECTION).doc(id).update(updateFields);

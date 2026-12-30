@@ -495,6 +495,101 @@
         </div>
       </div>
     </div>
+
+    <!-- 5. Schedule Cek Rata-rata Potongan Produk (Tiap 6 Jam) -->
+    <div class="card">
+      <div class="card-header-simple">
+        <div>
+          <h2>Schedule Cek Rata-rata Potongan Produk (<code>code.gs</code>)</h2>
+          <p>Menghitung rata-rata potongan riil Shopee tiap produk otomatis setiap <strong>6 jam sekali</strong> sesuai jumlah sampel di <strong>Harga Shopee &rarr; Pengaturan Harga</strong>.</p>
+        </div>
+        <span
+          class="status-badge"
+          :class="avgFeeTriggerActive === true ? 'done' : avgFeeTriggerActive === false ? 'neutral' : 'warn'"
+        >
+          <span class="material-symbols-rounded" style="font-size: 14px;">
+            {{ avgFeeTriggerActive === true ? 'schedule' : avgFeeTriggerActive === false ? 'pause_circle' : 'help' }}
+          </span>
+          <span>
+            {{
+              checkingAvgTrigger
+                ? 'Memeriksa...'
+                : avgFeeTriggerActive === true
+                  ? 'Aktif (Tiap 6 Jam)'
+                  : avgFeeTriggerActive === false
+                    ? 'Nonaktif'
+                    : 'Belum Dicek'
+            }}
+          </span>
+        </span>
+      </div>
+      <div class="card-body">
+        <div
+          v-if="avgFeeLastSummary || avgFeeTriggerError"
+          class="shopee-sync-summary-box"
+          style="margin-bottom: 14px;"
+        >
+          <div v-if="avgFeeLastSummary" class="form-hint" style="margin: 0;">
+            <strong>Terakhir Dicek:</strong> {{ avgFeeLastSummary }}
+            <span v-if="avgFeeLastRunAt"> ({{ formatAvgFeeTime(avgFeeLastRunAt) }})</span>
+          </div>
+          <div v-if="avgFeeTriggerError" style="color: var(--accent-danger); font-size: 12px; margin-top: 4px;">
+            <strong>Error:</strong> {{ avgFeeTriggerError }}
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <span class="form-hint">
+            Hasil disimpan ke 1 dokumen ringkasan Firestore untuk hemat kuota.
+          </span>
+          <div class="action-group" style="flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="checkingAvgTrigger || togglingAvgTrigger || syncingAvgFees || !effectiveGasUrl"
+              @click="checkAvgFeeTriggerStatus"
+            >
+              <span v-if="checkingAvgTrigger" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
+              <span>Cek Status</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-success btn-sm"
+              :disabled="togglingAvgTrigger || checkingAvgTrigger || !effectiveGasUrl || avgFeeTriggerActive === true"
+              @click="setAvgFeeTrigger(true)"
+            >
+              <span v-if="togglingAvgTrigger && avgFeeTriggerTarget === true" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 16px;">schedule</span>
+              <span>Aktifkan 6 Jam</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-danger btn-sm"
+              :disabled="togglingAvgTrigger || checkingAvgTrigger || !effectiveGasUrl || avgFeeTriggerActive === false"
+              @click="setAvgFeeTrigger(false)"
+            >
+              <span v-if="togglingAvgTrigger && avgFeeTriggerTarget === false" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 16px;">stop_circle</span>
+              <span>Nonaktifkan</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="syncingAvgFees || !effectiveGasUrl"
+              @click="runAverageFeeSyncNow"
+            >
+              <span v-if="syncingAvgFees" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 16px;">calculate</span>
+              <span>{{ syncingAvgFees ? 'Menghitung...' : 'Hitung Rata-rata Sekarang' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- TAB 3: Google Drive API -->
@@ -1430,6 +1525,7 @@ export default {
     'shopee-config-updated',
     'sync-shopee',
     'produk-imported',
+    'avg-fees-updated',
     'pesanan-cleared',
     'produk-cleared'
   ],
@@ -1502,7 +1598,15 @@ export default {
       checkingGasTrigger: false,
       togglingGasTrigger: false,
       gasTriggerTarget: null,
-      gasTriggerError: ''
+      gasTriggerError: '',
+      avgFeeTriggerActive: null,
+      checkingAvgTrigger: false,
+      togglingAvgTrigger: false,
+      avgFeeTriggerTarget: null,
+      avgFeeTriggerError: '',
+      syncingAvgFees: false,
+      avgFeeLastSummary: '',
+      avgFeeLastRunAt: ''
     };
   },
   watch: {
@@ -1518,6 +1622,8 @@ export default {
     activeTab: function (val) {
       if (val === 'shopee' && this.effectiveGasUrl) {
         this.checkGasAutoTriggerStatus();
+        this.checkAvgFeeTriggerStatus();
+        this.loadAvgFeeLastRun();
       }
     },
     aiConfig: {
@@ -1678,6 +1784,111 @@ export default {
         this.gasTriggerTarget = null;
       }
     },
+    formatAvgFeeTime: function (isoStr) {
+      if (!isoStr) return '';
+      var d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    },
+    loadAvgFeeLastRun: async function () {
+      try {
+        var doc = await ZcpSettingsService.fetchShopeeProductAvgFees();
+        if (doc) {
+          this.avgFeeLastSummary = doc.lastRunSummary || '';
+          this.avgFeeLastRunAt = doc.lastRunAt || '';
+        }
+      } catch (e) {
+        // abaikan
+      }
+    },
+    checkAvgFeeTriggerStatus: async function () {
+      if (!this.effectiveGasUrl || this.checkingAvgTrigger) return;
+      this.checkingAvgTrigger = true;
+      this.avgFeeTriggerError = '';
+      try {
+        var res = await ZcpShopeeGatewayService.getAverageFeeTriggerStatus({
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.avgFeeTriggerActive = Boolean(res && (res.enabled || res.hasAvgFeeTrigger));
+      } catch (err) {
+        var msg = (err && err.message) || 'Gagal memeriksa status schedule 6 jam.';
+        if (msg.indexOf('tidak dikenali') !== -1) {
+          msg = 'Fungsi schedule 6 jam belum aktif di code.gs. Deploy versi terbaru code.gs di Apps Script terlebih dahulu.';
+        }
+        this.avgFeeTriggerError = msg;
+      } finally {
+        this.checkingAvgTrigger = false;
+      }
+    },
+    setAvgFeeTrigger: async function (enabled) {
+      if (!this.effectiveGasUrl || this.togglingAvgTrigger) return;
+      this.togglingAvgTrigger = true;
+      this.avgFeeTriggerTarget = Boolean(enabled);
+      this.avgFeeTriggerError = '';
+      try {
+        var res = await ZcpShopeeGatewayService.setAverageFeeTrigger(Boolean(enabled), {
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.avgFeeTriggerActive = Boolean(res && res.enabled);
+        this.$emit('notify', {
+          type: 'success',
+          message: (res && res.message) || 'Status schedule 6 jam diperbarui.'
+        });
+      } catch (err) {
+        var msg = (err && err.message) || 'Gagal mengatur schedule 6 jam di code.gs.';
+        if (msg.indexOf('tidak dikenali') !== -1) {
+          msg = 'Fungsi shopeeSetAverageFeeTrigger belum aktif di code.gs. Deploy versi terbaru code.gs di Apps Script terlebih dahulu.';
+        }
+        this.avgFeeTriggerError = msg;
+        this.$emit('notify', { type: 'error', message: msg });
+      } finally {
+        this.togglingAvgTrigger = false;
+        this.avgFeeTriggerTarget = null;
+      }
+    },
+    runAverageFeeSyncNow: async function () {
+      if (!this.effectiveGasUrl || this.syncingAvgFees) return;
+      this.syncingAvgFees = true;
+      this.avgFeeTriggerError = '';
+      try {
+        var feesCfg = await ZcpSettingsService.fetchShopeePriceFees();
+        var sampleLimit = (feesCfg && Number(feesCfg.historySampleLimit)) || 30;
+        var res = await ZcpShopeeGatewayService.runAverageFeeSync(
+          { sampleLimit: sampleLimit },
+          {
+            gasUrl: this.effectiveGasUrl,
+            apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+          }
+        );
+        if (res && !res.skipped) {
+          this.avgFeeLastSummary = res.lastRunSummary || '';
+          this.avgFeeLastRunAt = res.lastRunAt || '';
+          this.$emit('avg-fees-updated', res);
+          this.$emit('notify', {
+            type: 'success',
+            message: res.lastRunSummary || 'Rata-rata potongan per produk berhasil diperbarui.'
+          });
+        } else {
+          this.$emit('notify', {
+            type: 'info',
+            message: (res && res.lastRunSummary) || 'Proses perhitungan sedang berjalan.'
+          });
+        }
+      } catch (err) {
+        var msg = (err && err.message) || 'Gagal menghitung rata-rata potongan dari API Shopee.';
+        this.avgFeeTriggerError = msg;
+        this.$emit('notify', { type: 'error', message: msg });
+      } finally {
+        this.syncingAvgFees = false;
+      }
+    },
     formatRupiah: function (val) {
       return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
     },
@@ -1824,7 +2035,9 @@ export default {
       var totalUpdatedVariants = 0;
       var totalUnchanged = 0;
       var totalUnmatched = 0;
+      var totalUnmatchedVariants = 0;
       var totalErrors = 0;
+      var issueSnippets = [];
 
       try {
         while (pageNum < maxPages) {
@@ -1852,7 +2065,22 @@ export default {
           totalUpdatedVariants += Number(res && res.updatedVariants) || 0;
           totalUnchanged += Number(res && res.unchangedProducts) || 0;
           totalUnmatched += Number(res && res.unmatchedShopeeItems) || 0;
-          totalErrors += Array.isArray(res && res.errors) ? res.errors.length : 0;
+          totalUnmatchedVariants += Number(res && res.unmatchedVariantsCount) || 0;
+          if (Array.isArray(res && res.errors) && res.errors.length) {
+            totalErrors += res.errors.length;
+            res.errors.forEach(function (e) {
+              if (e && issueSnippets.length < 5) {
+                issueSnippets.push(String(e));
+              }
+            });
+          }
+          if (Array.isArray(res && res.issueProducts)) {
+            res.issueProducts.forEach(function (ip) {
+              if (ip && ip.reason && issueSnippets.length < 5) {
+                issueSnippets.push((ip.namaProduk ? ip.namaProduk + ': ' : '') + ip.reason);
+              }
+            });
+          }
 
           var hasNext = Boolean(res && res.hasNextPage);
           var nextOffset = Number(res && res.nextOffset) || 0;
@@ -1871,13 +2099,15 @@ export default {
           totalUnchanged +
           ' tidak berubah' +
           (totalUnmatched > 0 ? ', ' + totalUnmatched + ' item Shopee belum ada di Master Produk' : '') +
+          (totalUnmatchedVariants > 0 ? ', ' + totalUnmatchedVariants + ' varian belum cocok' : '') +
           (totalErrors > 0 ? ', ' + totalErrors + ' error' : '') +
           '.';
 
         this.priceSyncProgressText = summary;
+        this.priceSyncError = issueSnippets.length ? issueSnippets.join(' | ') : '';
         this.$emit('produk-imported');
         this.$emit('notify', {
-          type: 'success',
+          type: totalErrors > 0 || totalUnmatchedVariants > 0 ? 'warning' : 'success',
           message: summary
         });
       } catch (err) {

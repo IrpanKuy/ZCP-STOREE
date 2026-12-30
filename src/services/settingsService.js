@@ -18,7 +18,9 @@ var ALLOWED_HISTORY_SAMPLE_LIMITS = [10, 30, 50, 70, 100];
 var DEFAULT_SHOPEE_PRICE_FEES = {
   feeMode: 'manual',
   historySampleLimit: 30,
+  minAvgSampleCount: 5,
   fallbackAvgFeePercent: 12,
+  productFeeOverrides: {},
   items: [
     { id: 'fee_admin', name: 'Biaya Admin / Komisi Shopee', type: 'percent', value: 8, active: true },
     { id: 'fee_xtra', name: 'Gratis Ongkir XTRA', type: 'percent', value: 4, active: true },
@@ -109,11 +111,32 @@ function normalizeHistorySampleLimit(raw) {
   return 30;
 }
 
+function normalizeMinAvgSampleCount(raw) {
+  var num = Math.round(Number(raw));
+  if (!isFinite(num) || num < 1) return DEFAULT_SHOPEE_PRICE_FEES.minAvgSampleCount;
+  return Math.min(50, num);
+}
+
+function normalizeProductFeeOverrides(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(function (key) {
+    var cleanKey = String(key || '').trim();
+    var val = raw[key];
+    if (cleanKey && (val === 'fallback' || val === 'average')) {
+      out[cleanKey] = val;
+    }
+  });
+  return out;
+}
+
 function cloneDefaultShopeePriceFees() {
   return {
     feeMode: DEFAULT_SHOPEE_PRICE_FEES.feeMode,
     historySampleLimit: DEFAULT_SHOPEE_PRICE_FEES.historySampleLimit,
+    minAvgSampleCount: DEFAULT_SHOPEE_PRICE_FEES.minAvgSampleCount,
     fallbackAvgFeePercent: DEFAULT_SHOPEE_PRICE_FEES.fallbackAvgFeePercent,
+    productFeeOverrides: {},
     items: DEFAULT_SHOPEE_PRICE_FEES.items.map(function (it) {
       return Object.assign({}, it);
     }),
@@ -155,6 +178,8 @@ function normalizeShopeePriceFees(raw) {
   }
   var feeMode = raw.feeMode === 'average' ? 'average' : 'manual';
   var historySampleLimit = normalizeHistorySampleLimit(raw.historySampleLimit);
+  var minAvgSampleCount = normalizeMinAvgSampleCount(raw.minAvgSampleCount);
+  var productFeeOverrides = normalizeProductFeeOverrides(raw.productFeeOverrides);
   var fbNum = Number(raw.fallbackAvgFeePercent);
   var fallbackAvgFeePercent =
     raw.fallbackAvgFeePercent === '' || raw.fallbackAvgFeePercent === null || raw.fallbackAvgFeePercent === undefined || !isFinite(fbNum)
@@ -168,7 +193,9 @@ function normalizeShopeePriceFees(raw) {
   return {
     feeMode: feeMode,
     historySampleLimit: historySampleLimit,
+    minAvgSampleCount: minAvgSampleCount,
     fallbackAvgFeePercent: fallbackAvgFeePercent,
+    productFeeOverrides: productFeeOverrides,
     items: cleanItems,
     profitBasis: basis,
     simRounding: simRounding,
@@ -618,6 +645,8 @@ export const ZcpSettingsService = {
           clean.feeMode === 'average'
             ? 'Mode: Rata-rata pesanan (sampel ' +
               clean.historySampleLimit +
+              ' psn, min ' +
+              clean.minAvgSampleCount +
               ' psn, fallback ' +
               clean.fallbackAvgFeePercent +
               '%, basis: ' +
@@ -694,6 +723,28 @@ export const ZcpSettingsService = {
       // ignore storage error
     }
     return empty;
+  },
+
+  fetchShopeeProductHistory: async function (produkId) {
+    var cleanId = String(produkId || '').trim();
+    if (!cleanId) return null;
+    try {
+      var db = getDbOrThrow();
+      var doc = await db.collection('shopee_product_history').doc(cleanId).get();
+      if (!doc.exists) return null;
+      var data = doc.data() || {};
+      return {
+        produkId: cleanId,
+        orders: Array.isArray(data.orders) ? data.orders : [],
+        avgStats: data.avgStats || null,
+        sampleLimit: normalizeHistorySampleLimit(data.sampleLimit),
+        truncatedByBudget: Boolean(data.truncatedByBudget),
+        windowsScanned: Number(data.windowsScanned) || 0,
+        savedAt: String(data.savedAt || '')
+      };
+    } catch (err) {
+      return null;
+    }
   }
 };
 

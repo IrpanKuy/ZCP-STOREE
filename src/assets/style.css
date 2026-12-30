@@ -11147,7 +11147,7 @@ textarea {
 
 .harga-shopee-filters .filter-select {
   width: auto;
-  min-width: 150px;
+  min-width: 140px;
   flex: 0 0 auto;
 }
 
@@ -11158,7 +11158,175 @@ textarea {
   white-space: nowrap;
   flex: 0 0 auto;
   min-height: 40px;
-  margin-left: auto;
+  margin-left: 0;
+}
+
+.harga-shopee-fee-tabs-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.harga-shopee-fee-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-surface-2, var(--bg-subtle));
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.harga-shopee-fee-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.harga-shopee-fee-tab:hover:not(:disabled):not(.is-active) {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--border-strong) 35%, transparent);
+}
+
+.harga-shopee-fee-tab.is-active.is-fallback {
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-warning) 35%, transparent);
+}
+
+.harga-shopee-fee-tab.is-active.is-average {
+  background: var(--accent-info-soft);
+  color: var(--accent-info);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-info) 35%, transparent);
+}
+
+.harga-shopee-fee-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.harga-shopee-fee-tab-note {
+  font-size: 11px;
+  color: var(--accent-warning);
+  font-weight: 600;
+}
+
+.harga-shopee-pushed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-success-soft);
+  color: var(--accent-success);
+  border: 1px solid color-mix(in srgb, var(--accent-success) 30%, transparent);
+  white-space: nowrap;
+}
+
+.harga-shopee-link-btn {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0;
+  margin-left: 4px;
+  color: var(--accent-info);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.harga-shopee-link-btn:hover {
+  opacity: 0.85;
+}
+
+.catalog-export-banner.is-warning {
+  border-color: color-mix(in srgb, var(--accent-warning) 45%, transparent);
+  background: var(--accent-warning-soft);
+}
+
+.harga-shopee-sync-issues {
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 40%, transparent);
+  background: var(--accent-warning-soft);
+  padding: 10px 14px;
+}
+
+.harga-shopee-sync-issues-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.harga-shopee-sync-issues-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.harga-shopee-issue-id {
+  display: inline-block;
+  margin: 0 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+
+.harga-shopee-live-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.harga-shopee-live-issue.is-error {
+  background: var(--accent-danger-soft);
+  color: var(--accent-danger);
+  border: 1px solid color-mix(in srgb, var(--accent-danger) 35%, transparent);
+}
+
+.harga-shopee-live-issue.is-warning {
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 35%, transparent);
+}
+
+.harga-shopee-live-issue-detail {
+  margin-top: 2px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+@media (max-width: 768px) {
+  .harga-shopee-filters .filter-select,
+  .harga-shopee-fee-btn {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
 }
 
 .harga-shopee-prod-fee-chip {

@@ -486,11 +486,26 @@ export function buildShopeeUpdatePayload(produk, draftPriceMap, selectedItemId) 
         ? row.var1Label + ' / ' + row.var2Label
         : row.var1Label;
 
+    var rowModelIds = row.isSingleProduct
+      ? ['0']
+      : itemIds.length <= 1 && Array.isArray(row.shopeeModelIds) && row.shopeeModelIds.length > 1
+        ? Array.from(
+            new Set(
+              row.shopeeModelIds
+                .map(function (m) { return String(m || '').trim(); })
+                .filter(Boolean)
+            )
+          )
+        : row.modelId
+          ? [String(row.modelId).trim()]
+          : [];
+
     var changeEntry = {
       rowKey: row.rowKey,
       templateIndex: row.templateIndex,
       templateId: row.templateId,
-      modelId: row.isSingleProduct ? '0' : row.modelId,
+      modelId: row.isSingleProduct ? '0' : rowModelIds[0] || row.modelId,
+      modelIds: rowModelIds,
       label: label,
       oldPrice: row.currentPrice,
       newPrice: newPrice,
@@ -499,16 +514,18 @@ export function buildShopeeUpdatePayload(produk, draftPriceMap, selectedItemId) 
       isSingleProduct: row.isSingleProduct
     };
 
-    if (!row.isSingleProduct && !row.modelId) {
+    if (!row.isSingleProduct && !rowModelIds.length) {
       skippedNoModelId.push(changeEntry);
       continue;
     }
 
     if (belowHpp) belowHppCount += 1;
-    priceList.push({
-      modelId: row.isSingleProduct ? 0 : Number(row.modelId) || 0,
-      originalPrice: newPrice
-    });
+    for (var mi = 0; mi < rowModelIds.length; mi++) {
+      priceList.push({
+        modelId: row.isSingleProduct ? 0 : Number(rowModelIds[mi]) || 0,
+        originalPrice: newPrice
+      });
+    }
     changes.push(changeEntry);
   }
 
@@ -554,10 +571,21 @@ export function mergeShopeePriceUpdateResult(produk, updateResult, changes) {
   for (var i = 0; i < changeArr.length; i++) {
     var ch = changeArr[i];
     if (!ch) continue;
-    var key = ch.isSingleProduct ? '0' : String(ch.modelId || '').trim();
-    if (!Object.prototype.hasOwnProperty.call(successByModelId, key)) continue;
+    var candidateKeys = ch.isSingleProduct
+      ? ['0']
+      : Array.isArray(ch.modelIds) && ch.modelIds.length
+        ? ch.modelIds.map(function (m) { return String(m || '').trim(); }).filter(Boolean)
+        : [String(ch.modelId || '').trim()].filter(Boolean);
+    var matchedKey = '';
+    for (var ck = 0; ck < candidateKeys.length; ck++) {
+      if (Object.prototype.hasOwnProperty.call(successByModelId, candidateKeys[ck])) {
+        matchedKey = candidateKeys[ck];
+        break;
+      }
+    }
+    if (!matchedKey) continue;
 
-    var confirmedPrice = successByModelId[key] || ch.newPrice;
+    var confirmedPrice = successByModelId[matchedKey] || ch.newPrice;
     if (ch.isSingleProduct) {
       nextHargaDefault = confirmedPrice;
       if (nextPromoPrice > 0 && confirmedPrice <= nextPromoPrice) {
@@ -1018,11 +1046,13 @@ function compactVariantMatchKey(str) {
 
 /**
  * Mencocokkan model live dari Shopee ke baris templateSisi Master Produk
- * menggunakan 4 lapis pencocokan:
+ * menggunakan 5 lapis pencocokan:
  * 1) shopeeModelIds
  * 2) Normalized namaTemplate (abaikan spasi berlebih, '+', '-', ',', dll.)
  * 3) Normalized tierValues (urutan normal / terbalik)
  * 4) Compact alfanumerik (contoh: "2 LOGO +A5" == "2 LOGO + A5")
+ * 5) Subset 1-tier (mis. model Shopee ["LOGO", "M"] cocok unik ke template 1-tier "LOGO",
+ *    tanpa mengunci indeks sehingga seluruh ukuran/warna ikut terhubung ke shopeeModelIds)
  * Sekaligus mengisi otomatis shopeeModelIds bila sebelumnya kosong.
  */
 export function applyLiveModelsToTemplates(templateSisi, liveModels) {
@@ -1035,6 +1065,7 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
   });
   var models = Array.isArray(liveModels) ? liveModels : [];
   var claimedIndices = {};
+  var subsetUpdatedPriceIdx = {};
   var changedCount = 0;
   var linkedCount = 0;
   var matchedCount = 0;
@@ -1045,7 +1076,7 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
     if (mdId) {
       for (var i = 0; i < nextTpls.length; i++) {
         if (nextTpls[i].shopeeModelIds.indexOf(mdId) !== -1) {
-          return i;
+          return { idx: i, isSubset: false };
         }
       }
     }
@@ -1055,7 +1086,7 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
       for (var j = 0; j < nextTpls.length; j++) {
         if (claimedIndices[j]) continue;
         if (normalizeVariantMatchKey(nextTpls[j].namaTemplate) === normName) {
-          return j;
+          return { idx: j, isSubset: false };
         }
       }
     }
@@ -1074,7 +1105,7 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
         if (!tplTiers.length) continue;
         var tKey = tplTiers.join('|');
         if (tKey === tierKey || tKey === revTierKey) {
-          return k;
+          return { idx: k, isSubset: false };
         }
       }
     }
@@ -1086,7 +1117,7 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
       for (var c = 0; c < nextTpls.length; c++) {
         if (claimedIndices[c]) continue;
         if (compactVariantMatchKey(nextTpls[c].namaTemplate) === compactName) {
-          return c;
+          return { idx: c, isSubset: false };
         }
         var cTiers = Array.isArray(nextTpls[c].tierValues)
           ? nextTpls[c].tierValues
@@ -1096,24 +1127,65 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
           (compactVariantMatchKey(cTiers.join('')) === compactName ||
             compactVariantMatchKey(cTiers.slice().reverse().join('')) === compactName)
         ) {
-          return c;
+          return { idx: c, isSubset: false };
         }
       }
     }
 
-    return -1;
+    // Lapis 5: subset 1-tier (tidak mengunci claimedIndices agar semua kombinasi ukuran/warna ikut terhubung)
+    if (mdTiers.length >= 2) {
+      var compactMdTiers = mdTiers.map(compactVariantMatchKey).filter(Boolean);
+      var subsetMatches = [];
+      for (var s = 0; s < nextTpls.length; s++) {
+        var sTpl = nextTpls[s] || {};
+        var sName = String(sTpl.namaTemplate || '').trim();
+        var sTiers = Array.isArray(sTpl.tierValues) ? sTpl.tierValues : [];
+        if (!sName || sName.indexOf(',') !== -1 || sTiers.length > 1) {
+          continue;
+        }
+        var sNorm = normalizeVariantMatchKey(sName);
+        var sComp = compactVariantMatchKey(sName);
+        var isHit = false;
+        for (var mt = 0; mt < mdTiers.length; mt++) {
+          if (mdTiers[mt] === sNorm) {
+            isHit = true;
+            break;
+          }
+        }
+        if (!isHit && sComp) {
+          for (var cmt = 0; cmt < compactMdTiers.length; cmt++) {
+            if (compactMdTiers[cmt] === sComp) {
+              isHit = true;
+              break;
+            }
+          }
+        }
+        if (isHit) {
+          subsetMatches.push(s);
+          if (subsetMatches.length > 1) break;
+        }
+      }
+      if (subsetMatches.length === 1) {
+        return { idx: subsetMatches[0], isSubset: true };
+      }
+    }
+
+    return { idx: -1, isSubset: false };
   }
 
   for (var m = 0; m < models.length; m++) {
     var md = models[m];
     if (!md) continue;
-    var idx = findMatchIdx(md);
-    if (idx === -1) {
+    var match = findMatchIdx(md);
+    if (match.idx === -1) {
       unmatchedModels.push(String(md.modelName || md.modelId || 'Varian #' + (m + 1)));
       continue;
     }
 
-    claimedIndices[idx] = true;
+    var idx = match.idx;
+    if (!match.isSubset) {
+      claimedIndices[idx] = true;
+    }
     matchedCount += 1;
     var tpl = nextTpls[idx];
     var mdId = md.modelId ? String(md.modelId).trim() : '';
@@ -1121,10 +1193,12 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
     var mdPromo = Math.max(0, Math.round(Number(md.promoPrice) || 0));
     var mdStock = Math.max(0, Math.round(Number(md.stock) || 0));
 
+    var shouldApplyPrice = !match.isSubset || !subsetUpdatedPriceIdx[idx] || Math.round(Number(tpl.price) || 0) <= 0;
     var priceChanged =
-      Math.round(Number(tpl.price) || 0) !== mdPrice ||
-      Math.round(Number(tpl.promoPrice) || 0) !== mdPromo;
-    var stockChanged = Math.round(Number(tpl.stock) || 0) !== mdStock;
+      shouldApplyPrice &&
+      (Math.round(Number(tpl.price) || 0) !== mdPrice ||
+        Math.round(Number(tpl.promoPrice) || 0) !== mdPromo);
+    var stockChanged = shouldApplyPrice && Math.round(Number(tpl.stock) || 0) !== mdStock;
     var modelIdAdded = Boolean(mdId && tpl.shopeeModelIds.indexOf(mdId) === -1);
 
     if (modelIdAdded) {
@@ -1132,10 +1206,23 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
       linkedCount += 1;
     }
     if (priceChanged || stockChanged || modelIdAdded) {
-      tpl.price = mdPrice;
-      tpl.promoPrice = mdPromo;
-      tpl.stock = mdStock;
+      if (shouldApplyPrice) {
+        tpl.price = mdPrice;
+        tpl.promoPrice = mdPromo;
+        tpl.stock = mdStock;
+        if (match.isSubset) {
+          subsetUpdatedPriceIdx[idx] = true;
+        }
+      }
       changedCount += 1;
+    }
+  }
+
+  var missingTemplateNames = [];
+  for (var mtIdx = 0; mtIdx < nextTpls.length; mtIdx++) {
+    var checkTpl = nextTpls[mtIdx];
+    if (checkTpl && (!Array.isArray(checkTpl.shopeeModelIds) || checkTpl.shopeeModelIds.length === 0)) {
+      missingTemplateNames.push(String(checkTpl.namaTemplate || 'Varian #' + (mtIdx + 1)));
     }
   }
 
@@ -1144,20 +1231,46 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
     matchedCount: matchedCount,
     changedCount: changedCount,
     linkedCount: linkedCount,
-    unmatchedModels: unmatchedModels
+    unmatchedModels: unmatchedModels,
+    missingTemplateNames: missingTemplateNames
   };
+}
+
+/**
+ * Mengecek apakah produk sudah memiliki nilai HPP (default atau salah satu varian).
+ */
+export function hasProductHpp(produk) {
+  var p = produk && typeof produk === 'object' ? produk : {};
+  if (Number(p.hppDefault) > 0) return true;
+  var tpls = Array.isArray(p.templateSisi) ? p.templateSisi : [];
+  for (var i = 0; i < tpls.length; i++) {
+    var raw = tpls[i] && tpls[i].hppPerPcs;
+    if (raw !== null && raw !== undefined && raw !== '' && Number(raw) > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Mengecek apakah produk pernah diubah harga barunya & dikirim ke Shopee.
+ */
+export function isProductPricePushed(produk) {
+  var p = produk && typeof produk === 'object' ? produk : {};
+  return Number(p.shopeePricePushCount) > 0 || Boolean(p.lastShopeePricePushAt);
 }
 
 /**
  * Menentukan konfigurasi potongan efektif untuk 1 produk:
  * - feeMode === 'manual'  -> potongan manual global
- * - feeMode === 'average' -> potongan rata-rata riil produk tsb dari app_settings/shopee_product_avg_fees
- *                            (fallback ke fallbackAvgFeePercent jika produk belum punya pesanan)
+ * - feeMode === 'average' -> default: rata-rata bila sampleCount >= minAvgSampleCount (default 5),
+ *                            selain itu otomatis Fallback; bisa di-override per produk ('fallback' | 'average').
  */
 export function resolveEffectiveFeeConfigForProduct(
   produk,
   globalFeeConfig,
-  productAvgFeesDoc
+  productAvgFeesDoc,
+  overrideMode
 ) {
   var cfg = globalFeeConfig && typeof globalFeeConfig === 'object' ? globalFeeConfig : {};
   var simTargets = Array.isArray(cfg.simTargets) ? cfg.simTargets : [5, 10, 15, 20];
@@ -1165,15 +1278,24 @@ export function resolveEffectiveFeeConfigForProduct(
   var rNum = Number(cfg.simRounding);
   var simRounding =
     rNum === 0 || rNum === 100 || rNum === 500 || rNum === 1000 ? rNum : 500;
+  var minSamplesRaw = Math.round(Number(cfg.minAvgSampleCount));
+  var minSamples = isFinite(minSamplesRaw) && minSamplesRaw >= 1 ? Math.min(50, minSamplesRaw) : 5;
 
   if (cfg.feeMode !== 'average') {
     return Object.assign({}, cfg, {
       profitBasis: profitBasis,
       simRounding: simRounding,
       simTargets: simTargets,
+      minAvgSampleCount: minSamples,
       _source: 'manual',
+      _activeChoice: 'manual',
       _sourceLabel: summarizeFeeConfig(cfg).labelText,
       _sampleCount: 0,
+      _minSampleCount: minSamples,
+      _hasAvgData: false,
+      _avgPercent: null,
+      _fallbackPercent: 0,
+      _isOverride: false,
       _isFallback: false
     });
   }
@@ -1187,38 +1309,15 @@ export function resolveEffectiveFeeConfigForProduct(
       : {};
   var entry = pId ? byProd[pId] : null;
 
-  if (
+  var hasValidAvg = Boolean(
     entry &&
-    Number(entry.sampleCount) > 0 &&
-    isFinite(Number(entry.avgFeePercent))
-  ) {
-    var pct = Math.min(
-      99.9,
-      Math.max(0, Math.round(Number(entry.avgFeePercent) * 10) / 10)
-    );
-    var sampleCount = Number(entry.sampleCount) || 0;
-    return {
-      feeMode: 'average',
-      items: [
-        {
-          id: 'avg_prod',
-          name: 'Rata-rata Potongan Shopee',
-          type: 'percent',
-          value: pct,
-          active: true
-        }
-      ],
-      profitBasis: profitBasis,
-      simRounding: simRounding,
-      simTargets: simTargets,
-      _source: 'product_average',
-      _sourceLabel: pct + '% (rata-rata ' + sampleCount + ' psn)',
-      _sampleCount: sampleCount,
-      _sampleLimit: Number(entry.sampleLimit) || Number(cfg.historySampleLimit) || 30,
-      _isFallback: false,
-      _updatedAt: String(entry.updatedAt || '')
-    };
-  }
+      Number(entry.sampleCount) > 0 &&
+      isFinite(Number(entry.avgFeePercent))
+  );
+  var sampleCount = hasValidAvg ? Number(entry.sampleCount) || 0 : 0;
+  var avgPct = hasValidAvg
+    ? Math.min(99.9, Math.max(0, Math.round(Number(entry.avgFeePercent) * 10) / 10))
+    : null;
 
   var fbRaw = Number(cfg.fallbackAvgFeePercent);
   var globalAvg = Number(productAvgFeesDoc && productAvgFeesDoc.globalAvgFeePercent) || 0;
@@ -1232,6 +1331,64 @@ export function resolveEffectiveFeeConfigForProduct(
       : globalAvg > 0
         ? Math.min(95, Math.round(globalAvg * 10) / 10)
         : 12;
+
+  var overrides =
+    cfg.productFeeOverrides && typeof cfg.productFeeOverrides === 'object'
+      ? cfg.productFeeOverrides
+      : {};
+  var rawOverride = overrideMode || (pId ? overrides[pId] : '');
+  var cleanOverride = rawOverride === 'fallback' || rawOverride === 'average' ? rawOverride : '';
+
+  var defaultChoice = sampleCount >= minSamples ? 'average' : 'fallback';
+  var useAverage = false;
+  var isOverride = false;
+  if (cleanOverride === 'fallback') {
+    useAverage = false;
+    isOverride = defaultChoice !== 'fallback';
+  } else if (cleanOverride === 'average' && hasValidAvg) {
+    useAverage = true;
+    isOverride = defaultChoice !== 'average';
+  } else {
+    useAverage = sampleCount >= minSamples && hasValidAvg;
+  }
+
+  if (useAverage) {
+    return {
+      feeMode: 'average',
+      items: [
+        {
+          id: 'avg_prod',
+          name: 'Rata-rata Potongan Shopee',
+          type: 'percent',
+          value: avgPct,
+          active: true
+        }
+      ],
+      profitBasis: profitBasis,
+      simRounding: simRounding,
+      simTargets: simTargets,
+      minAvgSampleCount: minSamples,
+      _source: 'product_average',
+      _activeChoice: 'average',
+      _sourceLabel: avgPct + '% (rata-rata ' + sampleCount + ' psn)',
+      _sampleCount: sampleCount,
+      _minSampleCount: minSamples,
+      _sampleLimit: Number(entry.sampleLimit) || Number(cfg.historySampleLimit) || 30,
+      _hasAvgData: true,
+      _avgPercent: avgPct,
+      _fallbackPercent: fallbackPct,
+      _isOverride: isOverride,
+      _isFallback: false,
+      _updatedAt: String((entry && entry.updatedAt) || '')
+    };
+  }
+
+  var fbLabel =
+    isOverride && sampleCount >= minSamples
+      ? fallbackPct + '% (fallback manual)'
+      : sampleCount > 0
+        ? fallbackPct + '% (fallback, baru ' + sampleCount + '/' + minSamples + ' psn)'
+        : fallbackPct + '% (fallback, 0 psn)';
 
   return {
     feeMode: 'average',
@@ -1247,10 +1404,19 @@ export function resolveEffectiveFeeConfigForProduct(
     profitBasis: profitBasis,
     simRounding: simRounding,
     simTargets: simTargets,
+    minAvgSampleCount: minSamples,
     _source: 'fallback',
-    _sourceLabel: fallbackPct + '% (fallback, 0 psn)',
-    _sampleCount: 0,
-    _isFallback: true
+    _activeChoice: 'fallback',
+    _sourceLabel: fbLabel,
+    _sampleCount: sampleCount,
+    _minSampleCount: minSamples,
+    _sampleLimit: Number((entry && entry.sampleLimit) || cfg.historySampleLimit) || 30,
+    _hasAvgData: hasValidAvg,
+    _avgPercent: avgPct,
+    _fallbackPercent: fallbackPct,
+    _isOverride: isOverride,
+    _isFallback: true,
+    _updatedAt: String((entry && entry.updatedAt) || '')
   };
 }
 
