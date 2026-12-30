@@ -1147,3 +1147,236 @@ export function applyLiveModelsToTemplates(templateSisi, liveModels) {
     unmatchedModels: unmatchedModels
   };
 }
+
+/**
+ * Menentukan konfigurasi potongan efektif untuk 1 produk:
+ * - feeMode === 'manual'  -> potongan manual global
+ * - feeMode === 'average' -> potongan rata-rata riil produk tsb dari app_settings/shopee_product_avg_fees
+ *                            (fallback ke fallbackAvgFeePercent jika produk belum punya pesanan)
+ */
+export function resolveEffectiveFeeConfigForProduct(
+  produk,
+  globalFeeConfig,
+  productAvgFeesDoc
+) {
+  var cfg = globalFeeConfig && typeof globalFeeConfig === 'object' ? globalFeeConfig : {};
+  var simTargets = Array.isArray(cfg.simTargets) ? cfg.simTargets : [5, 10, 15, 20];
+  var profitBasis = cfg.profitBasis === 'markup' ? 'markup' : 'margin';
+  var rNum = Number(cfg.simRounding);
+  var simRounding =
+    rNum === 0 || rNum === 100 || rNum === 500 || rNum === 1000 ? rNum : 500;
+
+  if (cfg.feeMode !== 'average') {
+    return Object.assign({}, cfg, {
+      profitBasis: profitBasis,
+      simRounding: simRounding,
+      simTargets: simTargets,
+      _source: 'manual',
+      _sourceLabel: summarizeFeeConfig(cfg).labelText,
+      _sampleCount: 0,
+      _isFallback: false
+    });
+  }
+
+  var pId = produk && produk.id ? String(produk.id) : '';
+  var byProd =
+    productAvgFeesDoc &&
+    productAvgFeesDoc.byProdukId &&
+    typeof productAvgFeesDoc.byProdukId === 'object'
+      ? productAvgFeesDoc.byProdukId
+      : {};
+  var entry = pId ? byProd[pId] : null;
+
+  if (
+    entry &&
+    Number(entry.sampleCount) > 0 &&
+    isFinite(Number(entry.avgFeePercent))
+  ) {
+    var pct = Math.min(
+      99.9,
+      Math.max(0, Math.round(Number(entry.avgFeePercent) * 10) / 10)
+    );
+    var sampleCount = Number(entry.sampleCount) || 0;
+    return {
+      feeMode: 'average',
+      items: [
+        {
+          id: 'avg_prod',
+          name: 'Rata-rata Potongan Shopee',
+          type: 'percent',
+          value: pct,
+          active: true
+        }
+      ],
+      profitBasis: profitBasis,
+      simRounding: simRounding,
+      simTargets: simTargets,
+      _source: 'product_average',
+      _sourceLabel: pct + '% (rata-rata ' + sampleCount + ' psn)',
+      _sampleCount: sampleCount,
+      _sampleLimit: Number(entry.sampleLimit) || Number(cfg.historySampleLimit) || 30,
+      _isFallback: false,
+      _updatedAt: String(entry.updatedAt || '')
+    };
+  }
+
+  var fbRaw = Number(cfg.fallbackAvgFeePercent);
+  var globalAvg = Number(productAvgFeesDoc && productAvgFeesDoc.globalAvgFeePercent) || 0;
+  var fallbackPct =
+    cfg.fallbackAvgFeePercent !== '' &&
+    cfg.fallbackAvgFeePercent !== null &&
+    cfg.fallbackAvgFeePercent !== undefined &&
+    isFinite(fbRaw) &&
+    fbRaw >= 0
+      ? Math.min(95, Math.round(fbRaw * 10) / 10)
+      : globalAvg > 0
+        ? Math.min(95, Math.round(globalAvg * 10) / 10)
+        : 12;
+
+  return {
+    feeMode: 'average',
+    items: [
+      {
+        id: 'avg_fb',
+        name: 'Potongan Cadangan',
+        type: 'percent',
+        value: fallbackPct,
+        active: true
+      }
+    ],
+    profitBasis: profitBasis,
+    simRounding: simRounding,
+    simTargets: simTargets,
+    _source: 'fallback',
+    _sourceLabel: fallbackPct + '% (fallback, 0 psn)',
+    _sampleCount: 0,
+    _isFallback: true
+  };
+}
+
+/**
+ * Menggabungkan riwayat pesanan mentah langsung dari API Shopee dengan HPP Master Produk
+ * untuk menghitung Untung Flat (Rp), Untung (%), Rata-rata Untung (%), dan Rata-rata Potongan (%).
+ */
+export function buildLiveApiOrdersReport(produk, apiOrders) {
+  var p = produk && typeof produk === 'object' ? produk : {};
+  var rawOrders = Array.isArray(apiOrders) ? apiOrders : [];
+  var rows = [];
+
+  var totalPcs = 0;
+  var totalGrossSales = 0;
+  var totalDeductions = 0;
+  var totalEscrow = 0;
+  var totalHpp = 0;
+  var totalFlatProfit = 0;
+  var sumOrderProfitPercent = 0;
+  var countWithGross = 0;
+  var missingHppCount = 0;
+  var lossOrderCount = 0;
+
+  for (var i = 0; i < rawOrders.length; i++) {
+    var ord = rawOrders[i];
+    if (!ord) continue;
+
+    var items = Array.isArray(ord.items) ? ord.items : [];
+    var hppOrder = 0;
+    var qty = Number(ord.qty) || 0;
+    for (var j = 0; j < items.length; j++) {
+      var it = items[j] || {};
+      var iQty = Math.max(0, Number(it.qty) || 0);
+      if (!Number(ord.qty)) qty += iQty;
+      hppOrder +=
+        iQty *
+        resolveFallbackItemHpp(
+          {
+            shopeeModelId: it.modelId || '',
+            namaTemplateSisi: it.modelName || ''
+          },
+          p
+        );
+    }
+    if (!items.length && qty > 0) {
+      hppOrder = qty * resolveEffectiveHpp(p, null);
+    }
+    hppOrder = Math.round(hppOrder);
+
+    var grossSales = Math.round(Number(ord.grossSales) || 0);
+    var totalShopeeDeductions = Math.round(Number(ord.totalShopeeDeductions) || 0);
+    var escrowAmount = Math.round(
+      ord.escrowAmount !== undefined && ord.escrowAmount !== null
+        ? Number(ord.escrowAmount) || 0
+        : Math.max(0, grossSales - totalShopeeDeductions)
+    );
+    var hasMissingHpp = hppOrder <= 0;
+    if (hasMissingHpp) missingHppCount += 1;
+
+    var flatProfit = Math.round(escrowAmount - hppOrder);
+    var profitPercent =
+      grossSales > 0 ? Math.round((flatProfit / grossSales) * 1000) / 10 : 0;
+    var feePercent =
+      grossSales > 0 ? Math.round((totalShopeeDeductions / grossSales) * 1000) / 10 : 0;
+    if (flatProfit < 0) lossOrderCount += 1;
+
+    totalPcs += qty;
+    totalGrossSales += grossSales;
+    totalDeductions += totalShopeeDeductions;
+    totalEscrow += escrowAmount;
+    totalHpp += hppOrder;
+    totalFlatProfit += flatProfit;
+    if (grossSales > 0) {
+      sumOrderProfitPercent += profitPercent;
+      countWithGross += 1;
+    }
+
+    rows.push({
+      id: String(ord.orderSn || 'api_' + i),
+      orderSn: String(ord.orderSn || '-'),
+      buyerName: String(ord.buyerName || '-'),
+      statusLabel: String(ord.statusLabel || ord.statusCode || '-'),
+      escrowStatus: String(ord.escrowStatus || 'unavailable'),
+      timeMs: Number(ord.createTime) > 0 ? Number(ord.createTime) * 1000 : 0,
+      qty: qty,
+      variantSummary: String(ord.variantSummary || qty + ' pcs'),
+      isMultiProductOrder: Boolean(ord.isMultiProductOrder),
+      grossSales: grossSales,
+      totalShopeeDeductions: totalShopeeDeductions,
+      escrowAmount: escrowAmount,
+      hppOrder: hppOrder,
+      usedMasterHppFallback: hppOrder > 0,
+      hasMissingHpp: hasMissingHpp,
+      flatProfit: flatProfit,
+      profitPercent: profitPercent,
+      feePercent: feePercent
+    });
+  }
+
+  var orderCount = rows.length;
+  return {
+    orders: rows,
+    summary: {
+      totalMatchedAvailable: orderCount,
+      orderCount: orderCount,
+      totalPcs: totalPcs,
+      totalGrossSales: totalGrossSales,
+      totalDeductions: totalDeductions,
+      totalEscrow: totalEscrow,
+      totalHpp: totalHpp,
+      totalFlatProfit: totalFlatProfit,
+      avgFlatProfitPerOrder: orderCount > 0 ? Math.round(totalFlatProfit / orderCount) : 0,
+      weightedAvgProfitPercent:
+        totalGrossSales > 0
+          ? Math.round((totalFlatProfit / totalGrossSales) * 1000) / 10
+          : 0,
+      simpleAvgProfitPercent:
+        countWithGross > 0
+          ? Math.round((sumOrderProfitPercent / countWithGross) * 10) / 10
+          : 0,
+      avgFeePercent:
+        totalGrossSales > 0
+          ? Math.round((totalDeductions / totalGrossSales) * 1000) / 10
+          : 0,
+      missingHppCount: missingHppCount,
+      lossOrderCount: lossOrderCount
+    }
+  };
+}

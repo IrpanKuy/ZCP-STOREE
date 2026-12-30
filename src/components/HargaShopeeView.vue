@@ -160,12 +160,18 @@
         <button
           type="button"
           class="btn btn-secondary harga-shopee-fee-btn"
-          title="Atur potongan Shopee manual untuk simulasi harga & margin"
+          title="Atur mode potongan (Manual atau Rata-rata per produk), schedule 6 jam, dan simulasi"
           @click="openFeeModal"
         >
           <span class="material-symbols-rounded" style="font-size: 18px;">tune</span>
-          <span>Pengaturan Potongan</span>
-          <span class="harga-shopee-fee-pill">{{ feeSummary.labelText }}</span>
+          <span>Pengaturan Harga</span>
+          <span class="harga-shopee-fee-pill">
+            {{
+              activeFeeConfig.feeMode === 'average'
+                ? 'Rata-rata (' + activeFeeConfig.historySampleLimit + ' psn)'
+                : feeSummary.labelText
+            }}
+          </span>
         </button>
       </div>
     </div>
@@ -300,6 +306,13 @@
               </span>
               <span v-if="prod.hppDefault > 0" class="form-hint" style="margin: 0;">
                 &bull; HPP Def: {{ formatRupiah(prod.hppDefault) }}
+              </span>
+              <span
+                v-if="activeFeeConfig.feeMode === 'average'"
+                class="harga-shopee-prod-fee-chip"
+                :class="{ 'is-fallback': getProductFeeConfig(prod)._isFallback }"
+              >
+                Potongan: {{ getProductFeeConfig(prod)._sourceLabel }}
               </span>
             </div>
           </div>
@@ -466,7 +479,11 @@
                 <th style="min-width: 265px;">
                   Simulasi Harga &amp; Margin
                   <div style="font-size: 10px; font-weight: 500; opacity: 0.78;">
-                    Potongan aktif: {{ feeSummary.labelText }} ({{ feeSummary.profitBasis === 'markup' ? 'Basis HPP' : 'Margin Jual' }})
+                    Potongan aktif: {{ getProductFeeSummary(prod).labelText }}
+                    <template v-if="activeFeeConfig.feeMode === 'average'">
+                      &bull; {{ getProductFeeConfig(prod)._isFallback ? 'Fallback 0 psn' : getProductFeeConfig(prod)._sampleCount + ' psn' }}
+                    </template>
+                    ({{ feeSummary.profitBasis === 'markup' ? 'Basis HPP' : 'Margin Jual' }})
                   </div>
                 </th>
                 <th style="min-width: 135px;">Status</th>
@@ -557,21 +574,21 @@
                     <div v-if="getRowActivePrice(prod.id, row) > 0" class="harga-shopee-net-line">
                       <span
                         class="harga-shopee-net-badge"
-                        :class="getNetClass(getRowProfitInfo(prod.id, row))"
+                        :class="getNetClass(getRowProfitInfo(prod, row))"
                       >
                         <template v-if="row.effectiveHpp > 0">
-                          {{ getRowProfitInfo(prod.id, row).netProfit >= 0 ? 'Untung' : 'Rugi' }}:
-                          {{ getRowProfitInfo(prod.id, row).netProfit >= 0 ? '+' : '' }}{{ formatRupiah(getRowProfitInfo(prod.id, row).netProfit) }}
-                          ({{ feeSummary.profitBasis === 'markup' ? getRowProfitInfo(prod.id, row).roiPercent : getRowProfitInfo(prod.id, row).marginPercent }}%)
+                          {{ getRowProfitInfo(prod, row).netProfit >= 0 ? 'Untung' : 'Rugi' }}:
+                          {{ getRowProfitInfo(prod, row).netProfit >= 0 ? '+' : '' }}{{ formatRupiah(getRowProfitInfo(prod, row).netProfit) }}
+                          ({{ feeSummary.profitBasis === 'markup' ? getRowProfitInfo(prod, row).roiPercent : getRowProfitInfo(prod, row).marginPercent }}%)
                         </template>
                         <template v-else>
-                          Cair: {{ formatRupiah(getRowProfitInfo(prod.id, row).netPayout) }}
+                          Cair: {{ formatRupiah(getRowProfitInfo(prod, row).netPayout) }}
                         </template>
                       </span>
                       <span class="harga-shopee-net-meta">
-                        Potongan: -{{ formatRupiah(getRowProfitInfo(prod.id, row).totalFeeRp) }}
+                        Potongan: -{{ formatRupiah(getRowProfitInfo(prod, row).totalFeeRp) }}
                         <template v-if="row.effectiveHpp > 0">
-                          &bull; Cair: {{ formatRupiah(getRowProfitInfo(prod.id, row).netPayout) }}
+                          &bull; Cair: {{ formatRupiah(getRowProfitInfo(prod, row).netPayout) }}
                         </template>
                       </span>
                     </div>
@@ -580,7 +597,7 @@
                     <template v-if="row.effectiveHpp > 0">
                       <div v-if="activeSimTargets.length" class="harga-shopee-sim-chips">
                         <button
-                          v-for="sim in getRowSimulations(row)"
+                          v-for="sim in getRowSimulations(prod, row)"
                           :key="sim.targetPercent"
                           type="button"
                           class="harga-shopee-sim-chip"
@@ -611,27 +628,27 @@
                             placeholder="Custom %"
                             :disabled="!isLinkedProduct(prod) || (!row.isSingleProduct && !row.modelId)"
                             @input="setCustomSimPct(prod.id, row.rowKey, $event.target.value)"
-                            @keydown.enter.prevent="toggleCustomSim(prod.id, row)"
+                            @keydown.enter.prevent="toggleCustomSim(prod, row)"
                           />
                         </div>
                         <button
                           type="button"
                           class="btn btn-sm harga-shopee-custom-sim-btn"
-                          :class="isCustomSimActive(prod.id, row) ? 'btn-danger' : 'btn-secondary'"
-                          :disabled="!isCustomSimActive(prod.id, row) && (!getCustomSimPreview(prod.id, row) || !getCustomSimPreview(prod.id, row).valid || !isLinkedProduct(prod) || (!row.isSingleProduct && !row.modelId))"
-                          :title="isCustomSimActive(prod.id, row) ? 'Klik untuk batalkan simulasi custom' : 'Terapkan persentase custom'"
-                          @click="toggleCustomSim(prod.id, row)"
+                          :class="isCustomSimActive(prod, row) ? 'btn-danger' : 'btn-secondary'"
+                          :disabled="!isCustomSimActive(prod, row) && (!getCustomSimPreview(prod, row) || !getCustomSimPreview(prod, row).valid || !isLinkedProduct(prod) || (!row.isSingleProduct && !row.modelId))"
+                          :title="isCustomSimActive(prod, row) ? 'Klik untuk batalkan simulasi custom' : 'Terapkan persentase custom'"
+                          @click="toggleCustomSim(prod, row)"
                         >
-                          {{ isCustomSimActive(prod.id, row) ? 'Batal' : 'Pakai' }}
+                          {{ isCustomSimActive(prod, row) ? 'Batal' : 'Pakai' }}
                         </button>
                         <span
-                          v-if="getCustomSimPreview(prod.id, row) && getCustomSimPreview(prod.id, row).valid"
+                          v-if="getCustomSimPreview(prod, row) && getCustomSimPreview(prod, row).valid"
                           class="harga-shopee-custom-preview"
                         >
-                          {{ formatRupiah(getCustomSimPreview(prod.id, row).recommendedPrice) }}
+                          {{ formatRupiah(getCustomSimPreview(prod, row).recommendedPrice) }}
                         </span>
                         <span
-                          v-else-if="getCustomSimPreview(prod.id, row) && !getCustomSimPreview(prod.id, row).valid"
+                          v-else-if="getCustomSimPreview(prod, row) && !getCustomSimPreview(prod, row).valid"
                           class="harga-shopee-custom-preview is-err"
                         >
                           &ge;100%
@@ -667,7 +684,7 @@
                       Model ID kosong
                     </span>
                     <span
-                      v-else-if="isRowDirty(prod.id, row) && row.effectiveHpp > 0 && getRowProfitInfo(prod.id, row).isLoss"
+                      v-else-if="isRowDirty(prod.id, row) && row.effectiveHpp > 0 && getRowProfitInfo(prod, row).isLoss"
                       class="status-badge danger"
                     >
                       Rugi setelah potongan!
@@ -676,7 +693,7 @@
                       Draft diubah
                     </span>
                     <span
-                      v-else-if="row.effectiveHpp > 0 && row.currentPrice > 0 && getRowProfitInfo(prod.id, row).isLoss"
+                      v-else-if="row.effectiveHpp > 0 && row.currentPrice > 0 && getRowProfitInfo(prod, row).isLoss"
                       class="status-badge danger"
                     >
                       Harga sekarang rugi
@@ -695,87 +712,232 @@
   </div>
 
   <!-- =====================================================
-       MODAL 1: PENGATURAN POTONGAN SHOPEE (MANUAL)
+       MODAL 1: PENGATURAN HARGA (MANUAL / RATA-RATA & SCHEDULE 6 JAM)
        ===================================================== -->
   <div v-if="feeModalOpen" class="modal-overlay" @click.self="closeFeeModal">
     <div class="modal-card is-fee-modal">
       <div class="modal-header">
         <div>
-          <h3 class="modal-title">Pengaturan Potongan &amp; Simulasi</h3>
+          <h3 class="modal-title">Pengaturan Harga</h3>
           <div class="form-hint">
-            Atur potongan Shopee manual serta daftar template persen (%) default yang tampil di kolom Simulasi Harga &amp; Margin.
+            Pilih sumber potongan Shopee (Manual atau Rata-rata riil per produk), schedule 6 jam, dan template simulasi persen (%).
           </div>
         </div>
-        <button type="button" class="btn btn-ghost btn-icon" aria-label="Tutup pengaturan potongan" @click="closeFeeModal">
+        <button type="button" class="btn btn-ghost btn-icon" aria-label="Tutup pengaturan harga" @click="closeFeeModal">
           <span class="material-symbols-rounded">close</span>
         </button>
       </div>
 
-      <div class="modal-body" style="max-height: 68vh; overflow-y: auto;">
-        <div class="fee-modal-list">
-          <div
-            v-for="(item, idx) in feeDraft.items"
-            :key="item.id || idx"
-            class="fee-modal-row"
-            :class="{ 'is-disabled': !item.active }"
+      <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <!-- Pilihan Mode Potongan -->
+        <div class="fee-mode-grid">
+          <label
+            class="fee-mode-card"
+            :class="{ 'is-active': feeDraft.feeMode === 'manual' }"
           >
-            <input
-              v-model="item.active"
-              type="checkbox"
-              class="fee-modal-check"
-              :title="item.active ? 'Aktif — klik untuk nonaktifkan' : 'Nonaktif — klik untuk aktifkan'"
-            />
-
-            <input
-              v-model="item.name"
-              type="text"
-              class="form-control fee-modal-name"
-              placeholder="Nama potongan (mis. Gratis Ongkir XTRA)"
-            />
-
-            <select v-model="item.type" class="form-select fee-modal-type" aria-label="Tipe potongan">
-              <option value="percent">Persen (%)</option>
-              <option value="fixed">Nominal (Rp)</option>
-            </select>
-
-            <div class="input-prefix-wrap fee-modal-value">
-              <span class="input-prefix-label">{{ item.type === 'fixed' ? 'Rp' : '%' }}</span>
-              <input
-                v-model.number="item.value"
-                type="number"
-                min="0"
-                :max="item.type === 'fixed' ? undefined : 99"
-                :step="item.type === 'fixed' ? '50' : '0.1'"
-                class="form-control"
-                placeholder="0"
-              />
+            <input v-model="feeDraft.feeMode" type="radio" value="manual" />
+            <div>
+              <div class="fee-mode-title">Potongan Manual</div>
+              <div class="form-hint" style="margin: 2px 0 0;">Atur sendiri daftar potongan (% atau Rp) untuk semua produk.</div>
             </div>
+          </label>
 
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon"
-              style="color: var(--accent-danger);"
-              title="Hapus potongan ini"
-              @click="removeFeeItem(idx)"
-            >
-              <span class="material-symbols-rounded" style="font-size: 18px;">delete</span>
-            </button>
-          </div>
-
-          <div v-if="!feeDraft.items.length" class="form-hint" style="text-align: center; padding: 14px;">
-            Belum ada potongan. Klik <strong>Tambah Potongan</strong> di bawah bila diperlukan.
-          </div>
+          <label
+            class="fee-mode-card"
+            :class="{ 'is-active': feeDraft.feeMode === 'average' }"
+          >
+            <input v-model="feeDraft.feeMode" type="radio" value="average" />
+            <div>
+              <div class="fee-mode-title">Potongan Berdasarkan Rata-rata</div>
+              <div class="form-hint" style="margin: 2px 0 0;">Tiap produk otomatis memakai rata-rata potongan riil pesanan Shopee.</div>
+            </div>
+          </label>
         </div>
 
-        <button
-          type="button"
-          class="btn btn-secondary btn-sm"
-          style="margin-top: 10px;"
-          @click="addFeeItem"
-        >
-          <span class="material-symbols-rounded" style="font-size: 17px;">add</span>
-          <span>Tambah Potongan</span>
-        </button>
+        <!-- Mode A: Potongan Manual (disembunyikan penuh saat mode Rata-rata aktif!) -->
+        <template v-if="feeDraft.feeMode === 'manual'">
+          <div class="fee-modal-list">
+            <div
+              v-for="(item, idx) in feeDraft.items"
+              :key="item.id || idx"
+              class="fee-modal-row"
+              :class="{ 'is-disabled': !item.active }"
+            >
+              <input
+                v-model="item.active"
+                type="checkbox"
+                class="fee-modal-check"
+                :title="item.active ? 'Aktif — klik untuk nonaktifkan' : 'Nonaktif — klik untuk aktifkan'"
+              />
+
+              <input
+                v-model="item.name"
+                type="text"
+                class="form-control fee-modal-name"
+                placeholder="Nama potongan (mis. Gratis Ongkir XTRA)"
+              />
+
+              <select v-model="item.type" class="form-select fee-modal-type" aria-label="Tipe potongan">
+                <option value="percent">Persen (%)</option>
+                <option value="fixed">Nominal (Rp)</option>
+              </select>
+
+              <div class="input-prefix-wrap fee-modal-value">
+                <span class="input-prefix-label">{{ item.type === 'fixed' ? 'Rp' : '%' }}</span>
+                <input
+                  v-model.number="item.value"
+                  type="number"
+                  min="0"
+                  :max="item.type === 'fixed' ? undefined : 99"
+                  :step="item.type === 'fixed' ? '50' : '0.1'"
+                  class="form-control"
+                  placeholder="0"
+                />
+              </div>
+
+              <button
+                type="button"
+                class="btn btn-ghost btn-icon"
+                style="color: var(--accent-danger);"
+                title="Hapus potongan ini"
+                @click="removeFeeItem(idx)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 18px;">delete</span>
+              </button>
+            </div>
+
+            <div v-if="!feeDraft.items.length" class="form-hint" style="text-align: center; padding: 14px;">
+              Belum ada potongan. Klik <strong>Tambah Potongan</strong> di bawah bila diperlukan.
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            style="margin-top: 10px;"
+            @click="addFeeItem"
+          >
+            <span class="material-symbols-rounded" style="font-size: 17px;">add</span>
+            <span>Tambah Potongan</span>
+          </button>
+        </template>
+
+        <!-- Mode B: Potongan Berdasarkan Rata-rata Pesanan + Schedule 6 Jam -->
+        <div v-else class="fee-avg-panel">
+          <div class="fee-modal-options" style="margin-top: 0; padding-top: 0; border-top: none;">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="fee-history-limit">Filter Ambil Data Pesanan (Sampel)</label>
+              <select
+                id="fee-history-limit"
+                v-model.number="feeDraft.historySampleLimit"
+                class="form-select"
+              >
+                <option :value="10">10 pesanan terakhir per produk</option>
+                <option :value="30">30 pesanan terakhir per produk</option>
+                <option :value="50">50 pesanan terakhir per produk</option>
+                <option :value="70">70 pesanan terakhir per produk</option>
+                <option :value="100">100 pesanan terakhir per produk</option>
+              </select>
+              <div class="form-hint">Dipakai untuk perhitungan rata-rata schedule 6 jam &amp; default Riwayat Pesanan.</div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label" for="fee-fallback-pct">Potongan Cadangan / Fallback (%)</label>
+              <div class="input-prefix-wrap">
+                <span class="input-prefix-label">%</span>
+                <input
+                  id="fee-fallback-pct"
+                  v-model.number="feeDraft.fallbackAvgFeePercent"
+                  type="number"
+                  min="0"
+                  max="95"
+                  step="0.5"
+                  class="form-control"
+                  placeholder="12"
+                />
+              </div>
+              <div class="form-hint">Dipakai sementara untuk produk baru yang belum memiliki pesanan Shopee.</div>
+            </div>
+          </div>
+
+          <div class="fee-schedule-box">
+            <div class="fee-schedule-head">
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <strong>Schedule Pengecekan Otomatis (Tiap 6 Jam)</strong>
+                  <span
+                    class="status-badge"
+                    :class="avgFeeTriggerActive === true ? 'done' : avgFeeTriggerActive === false ? 'neutral' : 'warn'"
+                  >
+                    {{
+                      checkingAvgTrigger
+                        ? 'Memeriksa...'
+                        : avgFeeTriggerActive === true
+                          ? 'Aktif (6 Jam)'
+                          : avgFeeTriggerActive === false
+                            ? 'Nonaktif'
+                            : 'Belum Dicek'
+                    }}
+                  </span>
+                </div>
+                <div v-if="effectiveProductAvgFees.lastRunSummary" class="form-hint" style="margin: 4px 0 0;">
+                  <strong>Terakhir:</strong> {{ effectiveProductAvgFees.lastRunSummary }}
+                  <span v-if="effectiveProductAvgFees.lastRunAt"> ({{ formatIsoShort(effectiveProductAvgFees.lastRunAt) }})</span>
+                </div>
+                <div v-else class="form-hint" style="margin: 4px 0 0;">
+                  Belum pernah dijalankan. Klik <strong>Hitung Rata-rata Sekarang</strong> untuk menarik rata-rata potongan tiap produk dari API Shopee.
+                </div>
+              </div>
+            </div>
+
+            <div class="action-group" style="flex-wrap: wrap; margin-top: 10px;">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="checkingAvgTrigger || togglingAvgTrigger || syncingAvgFees || !effectiveGasUrl"
+                @click="checkAvgFeeTriggerStatus"
+              >
+                <span v-if="checkingAvgTrigger" class="spinner spinner-sm"></span>
+                <span v-else class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
+                <span>Cek Status</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-success btn-sm"
+                :disabled="togglingAvgTrigger || checkingAvgTrigger || !effectiveGasUrl || avgFeeTriggerActive === true"
+                @click="setAvgFeeTrigger(true)"
+              >
+                <span v-if="togglingAvgTrigger && avgFeeTriggerTarget === true" class="spinner spinner-sm"></span>
+                <span v-else class="material-symbols-rounded" style="font-size: 16px;">schedule</span>
+                <span>Aktifkan 6 Jam</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                :disabled="togglingAvgTrigger || checkingAvgTrigger || !effectiveGasUrl || avgFeeTriggerActive === false"
+                @click="setAvgFeeTrigger(false)"
+              >
+                <span v-if="togglingAvgTrigger && avgFeeTriggerTarget === false" class="spinner spinner-sm"></span>
+                <span v-else class="material-symbols-rounded" style="font-size: 16px;">stop_circle</span>
+                <span>Nonaktifkan</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                style="margin-left: auto;"
+                :disabled="syncingAvgFees || !effectiveGasUrl"
+                @click="runAverageFeeSyncNow"
+              >
+                <span v-if="syncingAvgFees" class="spinner spinner-sm"></span>
+                <span v-else class="material-symbols-rounded" style="font-size: 16px;">calculate</span>
+                <span>{{ syncingAvgFees ? 'Menghitung dari API...' : 'Hitung Rata-rata Sekarang' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div class="fee-modal-options">
           <div class="form-group" style="margin-bottom: 0;">
@@ -859,7 +1021,13 @@
         <div v-if="feeDraftPreviewSims.length" class="fee-modal-preview">
           <div class="fee-modal-preview-head">
             <div>
-              <strong>Total Potongan Aktif: {{ feeDraftSummary.labelText }}</strong>
+              <strong>
+                {{
+                  feeDraft.feeMode === 'average'
+                    ? 'Preview Simulasi (Rata-rata ' + feeDraftPreviewFeeSummary.labelText + ')'
+                    : 'Total Potongan Aktif: ' + feeDraftPreviewFeeSummary.labelText
+                }}
+              </strong>
               <div class="form-hint" style="margin: 2px 0 0;">Contoh simulasi untuk memastikan rumus sesuai kebutuhanmu:</div>
             </div>
             <div class="input-prefix-wrap" style="width: 165px;">
@@ -928,16 +1096,30 @@
               Riwayat Pesanan &mdash; {{ recentModalProduk ? recentModalProduk.namaProduk : '' }}
             </h3>
             <div class="form-hint">
-              Menampilkan riwayat pesanan Shopee non-batal terbaru (maks. 30) beserta untung flat (Rp) &amp; persentase (%).
+              Diambil langsung dari API Shopee (pesanan non-batal terbaru) beserta untung flat (Rp) &amp; persentase (%).
             </div>
           </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 6px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <label class="form-hint" style="margin: 0; white-space: nowrap;">Ambil Data:</label>
+          <select
+            v-model.number="recentHistoryLimit"
+            class="form-select recent-limit-select"
+            :disabled="isLoadingRecentOrders"
+            aria-label="Jumlah riwayat pesanan"
+            @change="onRecentLimitChange"
+          >
+            <option :value="10">10 pesanan</option>
+            <option :value="30">30 pesanan</option>
+            <option :value="50">50 pesanan</option>
+            <option :value="70">70 pesanan</option>
+            <option :value="100">100 pesanan</option>
+          </select>
           <button
             type="button"
             class="btn btn-secondary btn-sm"
-            :disabled="isLoadingRecentOrders"
-            @click="refreshRecentOrdersData"
+            :disabled="isLoadingRecentOrders || !effectiveGasUrl"
+            @click="loadRecentHistoryFromApi(recentModalProduk, recentHistoryLimit, true)"
           >
             <span v-if="isLoadingRecentOrders" class="spinner spinner-sm"></span>
             <span v-else class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
@@ -950,9 +1132,14 @@
       </div>
 
       <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <div v-if="recentHistoryError" class="alert alert-danger" style="margin-bottom: 12px;">
+          <span class="material-symbols-rounded">error</span>
+          <div>{{ recentHistoryError }}</div>
+        </div>
+
         <div v-if="isLoadingRecentOrders" class="empty-state" style="padding: 36px 16px;">
           <div class="spinner spinner-lg" style="margin-bottom: 10px;"></div>
-          <p>Memuat riwayat pesanan Shopee...</p>
+          <p>Mengambil hingga {{ recentHistoryLimit }} pesanan terakhir langsung dari API Shopee...</p>
         </div>
 
         <template v-else-if="recentOrdersReport && recentOrdersReport.summary.orderCount > 0">
@@ -1133,10 +1320,10 @@
       <div class="modal-body" style="max-height: 62vh; overflow-y: auto;">
         <!-- Step A: Preview Konfirmasi -->
         <template v-if="pushState === 'confirm'">
-          <div v-if="confirmLossCount > 0" class="alert alert-danger" style="margin-bottom: 12px;">
+            <div v-if="confirmLossCount > 0" class="alert alert-danger" style="margin-bottom: 12px;">
             <span class="material-symbols-rounded">warning</span>
             <div>
-              <strong>Perhatian: {{ confirmLossCount }} varian diperkirakan rugi setelah potongan Shopee ({{ feeSummary.labelText }})!</strong>
+              <strong>Perhatian: {{ confirmLossCount }} varian diperkirakan rugi setelah potongan Shopee!</strong>
               <div class="form-hint" style="margin-top: 2px;">Pastikan harga tersebut memang disengaja sebelum menekan tombol kirim.</div>
             </div>
           </div>
@@ -1254,7 +1441,6 @@
 import { ZcpShopeeGatewayService } from '../services/shopeeGatewayService.js';
 import { ZcpMasterService } from '../services/masterService.js';
 import { ZcpSettingsService } from '../services/settingsService.js';
-import { ZcpPesananService } from '../services/pesananService.js';
 import {
   buildShopeeMatrixGroups,
   getProductPriceSummary,
@@ -1265,8 +1451,9 @@ import {
   calculateNetProfitAfterFees,
   calculatePriceForTargetProfit,
   buildProfitSimulations,
-  buildProductRecentOrdersReport,
-  applyLiveModelsToTemplates
+  applyLiveModelsToTemplates,
+  resolveEffectiveFeeConfigForProduct,
+  buildLiveApiOrdersReport
 } from '../services/hargaShopeeService.js';
 
 export default {
@@ -1298,6 +1485,10 @@ export default {
       type: Object,
       default: null
     },
+    productAvgFees: {
+      type: Object,
+      default: null
+    },
     ordersList: {
       type: Array,
       default: function () {
@@ -1320,6 +1511,7 @@ export default {
     'go-settings',
     'edit-produk',
     'save-price-fees',
+    'avg-fees-updated',
     'request-orders'
   ],
   data: function () {
@@ -1344,9 +1536,17 @@ export default {
       newSimPresetInput: '',
       customSimPctMap: {},
       feePreviewHpp: 55000,
+      localProductAvgFees: null,
+      avgFeeTriggerActive: null,
+      checkingAvgTrigger: false,
+      togglingAvgTrigger: false,
+      avgFeeTriggerTarget: null,
+      syncingAvgFees: false,
       recentModalOpen: false,
       recentModalProduk: null,
-      localOrdersCache: null,
+      recentHistoryLimit: 30,
+      recentHistoryError: '',
+      apiHistoryCache: {},
       fetchingLocalOrders: false,
       confirmModalOpen: false,
       confirmTargets: [],
@@ -1362,6 +1562,17 @@ export default {
     },
     activeFeeConfig: function () {
       return ZcpSettingsService.normalizeShopeePriceFees(this.priceFeesConfig);
+    },
+    effectiveProductAvgFees: function () {
+      return this.localProductAvgFees || this.productAvgFees || {
+        byProdukId: {},
+        globalAvgFeePercent: 0,
+        sampleLimit: 30,
+        totalProductsAnalyzed: 0,
+        totalLinkedProducts: 0,
+        lastRunAt: '',
+        lastRunSummary: ''
+      };
     },
     activeSimTargets: function () {
       return Array.isArray(this.activeFeeConfig.simTargets)
@@ -1380,10 +1591,31 @@ export default {
     feeDraftSummary: function () {
       return summarizeFeeConfig(this.feeDraft);
     },
+    feeDraftPreviewFeeConfig: function () {
+      if (this.feeDraft.feeMode === 'average') {
+        var gPct = Number(this.effectiveProductAvgFees.globalAvgFeePercent) || 0;
+        var fbPct = Number(this.feeDraft.fallbackAvgFeePercent);
+        var pct = gPct > 0 ? gPct : (isFinite(fbPct) && fbPct >= 0 ? fbPct : 12);
+        return {
+          items: [{ id: 'preview_avg', name: 'Rata-rata', type: 'percent', value: pct, active: true }],
+          profitBasis: this.feeDraft.profitBasis,
+          simRounding: this.feeDraft.simRounding,
+          simTargets: this.feeDraft.simTargets
+        };
+      }
+      return this.feeDraft;
+    },
+    feeDraftPreviewFeeSummary: function () {
+      return summarizeFeeConfig(this.feeDraftPreviewFeeConfig);
+    },
     feeDraftPreviewSims: function () {
       var targets = Array.isArray(this.feeDraft.simTargets) ? this.feeDraft.simTargets : [];
       if (!targets.length) return [];
-      return buildProfitSimulations(this.feePreviewHpp || 55000, this.feeDraft, targets);
+      return buildProfitSimulations(
+        this.feePreviewHpp || 55000,
+        this.feeDraftPreviewFeeConfig,
+        targets
+      );
     },
     kategoriOptions: function () {
       var seen = {};
@@ -1470,33 +1702,50 @@ export default {
       var count = 0;
       var self = this;
       this.confirmTargets.forEach(function (t) {
+        var prod = self.produkList.find(function (p) {
+          return p.id === t.produkId;
+        });
         (t.changes || []).forEach(function (ch) {
-          if (self.isChangeLossAfterFees(ch)) count += 1;
+          if (self.isChangeLossAfterFees(prod, ch)) count += 1;
         });
       });
       return count;
     },
-    effectiveOrdersSource: function () {
-      if (Array.isArray(this.localOrdersCache) && this.localOrdersCache.length) {
-        return this.localOrdersCache;
-      }
-      return Array.isArray(this.ordersList) ? this.ordersList : [];
-    },
     isLoadingRecentOrders: function () {
-      return this.fetchingLocalOrders || this.loadingOrders;
+      return this.fetchingLocalOrders;
     },
     recentOrdersReport: function () {
       if (!this.recentModalProduk) return null;
-      return buildProductRecentOrdersReport(
-        this.recentModalProduk,
-        this.effectiveOrdersSource,
-        30
-      );
+      var cacheKey = this.recentModalProduk.id + '::' + this.recentHistoryLimit;
+      var rawOrders = this.apiHistoryCache[cacheKey];
+      if (!Array.isArray(rawOrders)) return null;
+      return buildLiveApiOrdersReport(this.recentModalProduk, rawOrders);
     }
   },
   methods: {
     formatRupiah: function (val) {
       return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
+    },
+    formatIsoShort: function (isoStr) {
+      if (!isoStr) return '';
+      var d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    },
+    getProductFeeConfig: function (prod) {
+      return resolveEffectiveFeeConfigForProduct(
+        prod,
+        this.activeFeeConfig,
+        this.effectiveProductAvgFees
+      );
+    },
+    getProductFeeSummary: function (prod) {
+      return summarizeFeeConfig(this.getProductFeeConfig(prod));
     },
     formatOrderDate: function (timeMs) {
       if (!timeMs) return '-';
@@ -1629,27 +1878,31 @@ export default {
       var key = this.getCustomSimKey(produkId, rowKey);
       this.customSimPctMap = Object.assign({}, this.customSimPctMap, { [key]: val });
     },
-    getCustomSimPreview: function (produkId, row) {
+    getCustomSimPreview: function (prod, row) {
       if (!row || !(row.effectiveHpp > 0)) return null;
-      var raw = this.getCustomSimPct(produkId, row.rowKey);
+      var prodId = prod && typeof prod === 'object' ? prod.id : prod;
+      var raw = this.getCustomSimPct(prodId, row.rowKey);
       if (raw === '' || raw === null || raw === undefined) return null;
       var n = Number(raw);
       if (!isFinite(n) || n <= 0 || n > 95) return null;
-      return calculatePriceForTargetProfit(row.effectiveHpp, n, this.activeFeeConfig);
+      var feeCfg = prod && typeof prod === 'object' ? this.getProductFeeConfig(prod) : this.activeFeeConfig;
+      return calculatePriceForTargetProfit(row.effectiveHpp, n, feeCfg);
     },
-    isCustomSimActive: function (produkId, row) {
-      var preview = this.getCustomSimPreview(produkId, row);
+    isCustomSimActive: function (prod, row) {
+      var prodId = prod && typeof prod === 'object' ? prod.id : prod;
+      var preview = this.getCustomSimPreview(prod, row);
       if (!preview || !preview.valid) return false;
-      return this.isRowDirty(produkId, row) && this.getRowNewPrice(produkId, row) === preview.recommendedPrice;
+      return this.isRowDirty(prodId, row) && this.getRowNewPrice(prodId, row) === preview.recommendedPrice;
     },
-    toggleCustomSim: function (produkId, row) {
-      var preview = this.getCustomSimPreview(produkId, row);
+    toggleCustomSim: function (prod, row) {
+      var prodId = prod && typeof prod === 'object' ? prod.id : prod;
+      var preview = this.getCustomSimPreview(prod, row);
       if (!preview || !preview.valid) return;
-      if (this.isCustomSimActive(produkId, row)) {
-        this.setDraftValue(produkId, row.rowKey, '');
+      if (this.isCustomSimActive(prod, row)) {
+        this.setDraftValue(prodId, row.rowKey, '');
         return;
       }
-      this.applySimulatedPrice(produkId, row, preview.recommendedPrice);
+      this.applySimulatedPrice(prodId, row, preview.recommendedPrice);
     },
     getDraftDisplayValue: function (produkId, row) {
       var dMap = this.getDraftMap(produkId);
@@ -1680,17 +1933,21 @@ export default {
     getRowDiff: function (produkId, row) {
       return this.getRowNewPrice(produkId, row) - row.currentPrice;
     },
-    getRowProfitInfo: function (produkId, row) {
-      var activePrice = this.getRowActivePrice(produkId, row);
-      return calculateNetProfitAfterFees(activePrice, row.effectiveHpp, this.activeFeeConfig);
+    getRowProfitInfo: function (prod, row) {
+      var prodId = prod && typeof prod === 'object' ? prod.id : prod;
+      var activePrice = this.getRowActivePrice(prodId, row);
+      var feeCfg = prod && typeof prod === 'object' ? this.getProductFeeConfig(prod) : this.activeFeeConfig;
+      return calculateNetProfitAfterFees(activePrice, row.effectiveHpp, feeCfg);
     },
-    getRowSimulations: function (row) {
+    getRowSimulations: function (prod, row) {
       if (!this.activeSimTargets.length) return [];
-      return buildProfitSimulations(row.effectiveHpp, this.activeFeeConfig, this.activeSimTargets);
+      var feeCfg = prod && typeof prod === 'object' ? this.getProductFeeConfig(prod) : this.activeFeeConfig;
+      return buildProfitSimulations(row.effectiveHpp, feeCfg, this.activeSimTargets);
     },
-    isChangeLossAfterFees: function (ch) {
+    isChangeLossAfterFees: function (prod, ch) {
       if (!ch || !(ch.effectiveHpp > 0)) return false;
-      return calculateNetProfitAfterFees(ch.newPrice, ch.effectiveHpp, this.activeFeeConfig).isLoss;
+      var feeCfg = prod && typeof prod === 'object' ? this.getProductFeeConfig(prod) : this.activeFeeConfig;
+      return calculateNetProfitAfterFees(ch.newPrice, ch.effectiveHpp, feeCfg).isLoss;
     },
     getNetClass: function (info) {
       if (!info) return 'is-neutral';
@@ -1705,7 +1962,8 @@ export default {
     },
     getRowClasses: function (produkId, row) {
       var dirty = this.isRowDirty(produkId, row);
-      var isLoss = dirty && row.effectiveHpp > 0 && this.getRowProfitInfo(produkId, row).isLoss;
+      var prod = this.produkList.find(function (p) { return p.id === produkId; }) || { id: produkId };
+      var isLoss = dirty && row.effectiveHpp > 0 && this.getRowProfitInfo(prod, row).isLoss;
       return {
         'is-dirty-row': dirty && !isLoss,
         'is-below-hpp-row': isLoss
@@ -1723,13 +1981,13 @@ export default {
       var lossCount = 0;
       var self = this;
       payload.changes.forEach(function (ch) {
-        if (self.isChangeLossAfterFees(ch)) lossCount += 1;
+        if (self.isChangeLossAfterFees(prod, ch)) lossCount += 1;
       });
       var matrix = buildShopeeMatrixGroups(prod);
       var totalLossCount = 0;
       matrix.allRows.forEach(function (r) {
         if (r.effectiveHpp > 0 && self.getRowActivePrice(prod.id, r) > 0) {
-          if (self.getRowProfitInfo(prod.id, r).isLoss) totalLossCount += 1;
+          if (self.getRowProfitInfo(prod, r).isLoss) totalLossCount += 1;
         }
       });
       return {
@@ -1829,7 +2087,7 @@ export default {
             skippedNoHpp += 1;
             return;
           }
-          var customFeeCfg = Object.assign({}, self.activeFeeConfig, { simRounding: rounding });
+          var customFeeCfg = Object.assign({}, self.getProductFeeConfig(prod), { simRounding: rounding });
           var sim = calculatePriceForTargetProfit(r.effectiveHpp, val, customFeeCfg);
           if (!sim.valid) return;
           nextPrice = sim.recommendedPrice;
@@ -1884,10 +2142,14 @@ export default {
       });
     },
 
-    /* ---------- Modal Pengaturan Potongan ---------- */
+    /* ---------- Modal Pengaturan Harga ---------- */
     openFeeModal: function () {
       var current = this.activeFeeConfig;
       this.feeDraft = {
+        feeMode: current.feeMode === 'average' ? 'average' : 'manual',
+        historySampleLimit: Number(current.historySampleLimit) || 30,
+        fallbackAvgFeePercent:
+          current.fallbackAvgFeePercent !== undefined ? current.fallbackAvgFeePercent : 12,
         items: (current.items || []).map(function (it) {
           return Object.assign({}, it);
         }),
@@ -1899,6 +2161,84 @@ export default {
       };
       this.newSimPresetInput = '';
       this.feeModalOpen = true;
+      if (this.effectiveGasUrl && this.avgFeeTriggerActive === null) {
+        this.checkAvgFeeTriggerStatus();
+      }
+    },
+    checkAvgFeeTriggerStatus: async function () {
+      if (!this.effectiveGasUrl || this.checkingAvgTrigger) return;
+      this.checkingAvgTrigger = true;
+      try {
+        var res = await ZcpShopeeGatewayService.getAverageFeeTriggerStatus({
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.avgFeeTriggerActive = Boolean(res && (res.enabled || res.hasAvgFeeTrigger));
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'warning',
+          message: (err && err.message) || 'Gagal memeriksa status schedule 6 jam.'
+        });
+      } finally {
+        this.checkingAvgTrigger = false;
+      }
+    },
+    setAvgFeeTrigger: async function (enabled) {
+      if (!this.effectiveGasUrl || this.togglingAvgTrigger) return;
+      this.togglingAvgTrigger = true;
+      this.avgFeeTriggerTarget = Boolean(enabled);
+      try {
+        var res = await ZcpShopeeGatewayService.setAverageFeeTrigger(Boolean(enabled), {
+          gasUrl: this.effectiveGasUrl,
+          apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+        });
+        this.avgFeeTriggerActive = Boolean(res && res.enabled);
+        this.$emit('notify', {
+          type: 'success',
+          message: (res && res.message) || 'Status schedule 6 jam diperbarui.'
+        });
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal mengatur schedule 6 jam di code.gs.'
+        });
+      } finally {
+        this.togglingAvgTrigger = false;
+        this.avgFeeTriggerTarget = null;
+      }
+    },
+    runAverageFeeSyncNow: async function () {
+      if (!this.effectiveGasUrl || this.syncingAvgFees) return;
+      this.syncingAvgFees = true;
+      try {
+        var res = await ZcpShopeeGatewayService.runAverageFeeSync(
+          { sampleLimit: Number(this.feeDraft.historySampleLimit) || 30 },
+          {
+            gasUrl: this.effectiveGasUrl,
+            apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+          }
+        );
+        if (res && !res.skipped) {
+          this.localProductAvgFees = res;
+          this.$emit('avg-fees-updated', res);
+          this.$emit('notify', {
+            type: 'success',
+            message: res.lastRunSummary || 'Rata-rata potongan per produk berhasil diperbarui.'
+          });
+        } else {
+          this.$emit('notify', {
+            type: 'info',
+            message: (res && res.lastRunSummary) || 'Proses perhitungan sedang berjalan.'
+          });
+        }
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal menghitung rata-rata potongan dari API Shopee.'
+        });
+      } finally {
+        this.syncingAvgFees = false;
+      }
     },
     addSimPresetToDraft: function () {
       if (!this.canAddSimPreset) return;
@@ -1936,6 +2276,9 @@ export default {
     resetFeeDraftToDefault: function () {
       var def = ZcpSettingsService.DEFAULT_SHOPEE_PRICE_FEES;
       this.feeDraft = {
+        feeMode: def.feeMode || 'manual',
+        historySampleLimit: def.historySampleLimit || 30,
+        fallbackAvgFeePercent: def.fallbackAvgFeePercent !== undefined ? def.fallbackAvgFeePercent : 12,
         items: def.items.map(function (it) {
           return Object.assign({}, it);
         }),
@@ -1953,40 +2296,86 @@ export default {
         this.feeModalOpen = false;
         this.$emit('notify', {
           type: 'success',
-          message: 'Pengaturan potongan disimpan (' + summarizeFeeConfig(saved).labelText + ').'
+          message:
+            saved.feeMode === 'average'
+              ? 'Pengaturan Harga disimpan (Mode Rata-rata, sampel ' + saved.historySampleLimit + ' psn).'
+              : 'Pengaturan Harga disimpan (' + summarizeFeeConfig(saved).labelText + ').'
         });
       } catch (err) {
         this.$emit('notify', {
           type: 'error',
-          message: (err && err.message) || 'Gagal menyimpan pengaturan potongan.'
+          message: (err && err.message) || 'Gagal menyimpan Pengaturan Harga.'
         });
       } finally {
         this.savingFeeConfig = false;
       }
     },
 
-    /* ---------- Modal Riwayat Pesanan ---------- */
+    /* ---------- Modal Riwayat Pesanan (Langsung dari API Shopee) ---------- */
     openRecentOrdersModal: async function (prod) {
       this.recentModalProduk = prod;
+      this.recentHistoryLimit = Number(this.activeFeeConfig.historySampleLimit) || 30;
+      this.recentHistoryError = '';
       this.recentModalOpen = true;
-      if (!this.effectiveOrdersSource.length && !this.isLoadingRecentOrders) {
-        await this.refreshRecentOrdersData();
-      }
+      await this.loadRecentHistoryFromApi(prod, this.recentHistoryLimit, false);
+    },
+    onRecentLimitChange: async function () {
+      if (!this.recentModalProduk) return;
+      await this.loadRecentHistoryFromApi(
+        this.recentModalProduk,
+        this.recentHistoryLimit,
+        false
+      );
     },
     closeRecentOrdersModal: function () {
       this.recentModalOpen = false;
     },
-    refreshRecentOrdersData: async function () {
+    loadRecentHistoryFromApi: async function (prod, limit, forceRefresh) {
+      if (!prod) return;
+      var cleanLimit = Number(limit) || 30;
+      var cacheKey = prod.id + '::' + cleanLimit;
+      this.recentHistoryError = '';
+
+      if (!forceRefresh && Array.isArray(this.apiHistoryCache[cacheKey])) {
+        return;
+      }
+      if (!this.effectiveGasUrl) {
+        this.recentHistoryError =
+          'URL Google Apps Script (GAS_URL) belum diisi di Pengaturan > Umum & Tampilan.';
+        return;
+      }
+
       this.fetchingLocalOrders = true;
       try {
-        var fetched = await ZcpPesananService.fetchShopeeOrdersForProfit(500);
-        this.localOrdersCache = Array.isArray(fetched) ? fetched : [];
-        this.$emit('request-orders');
-      } catch (err) {
-        this.$emit('notify', {
-          type: 'error',
-          message: 'Gagal memuat riwayat pesanan Shopee: ' + ((err && err.message) || 'Akses ditolak')
+        var res = await ZcpShopeeGatewayService.fetchProductOrderHistory(
+          {
+            produkId: prod.id,
+            itemIds: this.getShopeeItemIds(prod),
+            productName: prod.namaProduk,
+            limit: cleanLimit
+          },
+          {
+            gasUrl: this.effectiveGasUrl,
+            apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+          }
+        );
+        var fetchedOrders = Array.isArray(res && res.orders) ? res.orders : [];
+        this.apiHistoryCache = Object.assign({}, this.apiHistoryCache, {
+          [cacheKey]: fetchedOrders
         });
+
+        // Segarkan angka rata-rata potongan produk ini langsung di UI
+        if (res && res.avgStats && Number(res.avgStats.sampleCount) > 0) {
+          var prevAvg = this.effectiveProductAvgFees;
+          var nextByProd = Object.assign({}, prevAvg.byProdukId || {});
+          nextByProd[prod.id] = res.avgStats;
+          var updatedAvg = Object.assign({}, prevAvg, { byProdukId: nextByProd });
+          this.localProductAvgFees = updatedAvg;
+          this.$emit('avg-fees-updated', updatedAvg);
+        }
+      } catch (err) {
+        this.recentHistoryError =
+          (err && err.message) || 'Gagal mengambil riwayat pesanan dari API Shopee.';
       } finally {
         this.fetchingLocalOrders = false;
       }

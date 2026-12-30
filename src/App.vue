@@ -361,6 +361,7 @@
         :gas-url="gasUrl"
         :shopee-config="shopeeConfig"
         :price-fees-config="shopeePriceFees"
+        :product-avg-fees="shopeeProductAvgFees"
         :orders-list="shopeeOrdersForProfit"
         :loading-orders="loadingShopeeProfit"
         :loading="loadingProduk"
@@ -368,6 +369,7 @@
         @prices-updated="onProdukImportedFromSettings"
         @produk-synced="onProdukImportedFromSettings"
         @save-price-fees="shopeePriceFees = $event"
+        @avg-fees-updated="shopeeProductAvgFees = $event"
         @request-orders="loadShopeeOrdersForProfit"
         @go-settings="navigatePage('pengaturan')"
         @edit-produk="openEditProdukPage"
@@ -650,6 +652,7 @@ export default {
       shopeeSyncState: null,
       shopeeOrdersForProfit: [],
       shopeePriceFees: ZcpSettingsService.DEFAULT_SHOPEE_PRICE_FEES,
+      shopeeProductAvgFees: null,
       loadingShopeeProfit: false,
       syncingShopee: false,
       shopeeAutoSyncTimer: null,
@@ -1849,6 +1852,13 @@ export default {
           })
           .catch(() => {
             // Gunakan default / cache lokal bila belum ada dokumen
+          });
+        ZcpSettingsService.fetchShopeeProductAvgFees()
+          .then((avgFees) => {
+            this.shopeeProductAvgFees = avgFees;
+          })
+          .catch(() => {
+            // Abaikan bila belum ada data rata-rata
           });
         return;
       }

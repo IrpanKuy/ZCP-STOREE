@@ -11123,8 +11123,10 @@ textarea {
 
 .harga-shopee-toolbar {
   border-bottom: 1px solid var(--border-color);
-  gap: 14px;
-  flex-wrap: wrap;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
 }
 
 .harga-shopee-filters {
@@ -11132,14 +11134,15 @@ textarea {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  flex: 1 1 480px;
-  justify-content: flex-end;
+  width: 100%;
+  flex: none;
+  justify-content: flex-start;
 }
 
 .harga-shopee-search {
   flex: 1 1 260px;
   min-width: 240px;
-  max-width: 340px;
+  max-width: 420px;
 }
 
 .harga-shopee-filters .filter-select {
@@ -11155,6 +11158,25 @@ textarea {
   white-space: nowrap;
   flex: 0 0 auto;
   min-height: 40px;
+  margin-left: auto;
+}
+
+.harga-shopee-prod-fee-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-info-soft);
+  color: var(--accent-info);
+  border: 1px solid color-mix(in srgb, var(--accent-info) 30%, transparent);
+}
+
+.harga-shopee-prod-fee-chip.is-fallback {
+  background: var(--accent-warning-soft);
+  color: var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 35%, transparent);
 }
 
 .harga-shopee-fee-pill {
@@ -11547,6 +11569,67 @@ textarea {
   max-width: min(1240px, 95vw);
 }
 
+.fee-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.fee-mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-color);
+  background: var(--bg-surface-2);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.fee-mode-card input[type="radio"] {
+  margin-top: 2px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.fee-mode-card.is-active {
+  border-color: var(--accent-info);
+  background: var(--accent-info-soft);
+}
+
+.fee-mode-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fee-avg-panel {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+}
+
+.fee-schedule-box {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+}
+
+.recent-limit-select {
+  width: auto;
+  min-width: 118px;
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+  flex: 0 0 auto;
+}
+
 /* Modal 30 Pesanan Terakhir */
 .recent-orders-kpi-grid {
   display: grid;
@@ -11799,8 +11882,13 @@ textarea {
   .harga-shopee-kpi-grid,
   .recent-orders-kpi-grid,
   .fee-modal-options,
-  .fee-modal-preview-grid {
+  .fee-modal-preview-grid,
+  .fee-mode-grid {
     grid-template-columns: 1fr;
+  }
+
+  .harga-shopee-fee-btn {
+    margin-left: 0;
   }
 
   .fee-modal-row {

@@ -129,6 +129,22 @@ export const ZcpShopeeGatewayService = {
   updateProductPrice: function (payload, overrideConfig) {
     return postToGas('shopeeUpdatePrice', payload || {}, overrideConfig);
   },
+  fetchProductOrderHistory: function (payload, overrideConfig) {
+    return postToGas('shopeeFetchProductOrderHistory', payload || {}, overrideConfig);
+  },
+  runAverageFeeSync: function (options, overrideConfig) {
+    return postToGas('shopeeRunAverageFeeSync', options || {}, overrideConfig);
+  },
+  setAverageFeeTrigger: function (enabled, overrideConfig) {
+    return postToGas(
+      'shopeeSetAverageFeeTrigger',
+      { enabled: Boolean(enabled) },
+      overrideConfig
+    );
+  },
+  getAverageFeeTriggerStatus: function (overrideConfig) {
+    return postToGas('shopeeGetAverageFeeTriggerStatus', {}, overrideConfig);
+  },
   setAutoSyncTrigger: function (enabled, overrideConfig) {
     return postToGas(
       'shopeeSetAutoSyncTrigger',
