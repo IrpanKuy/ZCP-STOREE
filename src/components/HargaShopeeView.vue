@@ -210,8 +210,20 @@
 
         <button
           type="button"
+          class="btn btn-secondary harga-shopee-avg-btn"
+          :disabled="avgFeeSyncRunning || !effectiveGasUrl"
+          :title="'Ambil pesanan ' + (activeFeeConfig.historyLookbackMonths || 6) + ' bulan terakhir untuk semua produk dan hitung rata-rata potongan di latar belakang'"
+          @click="triggerBackgroundAvgFeeSync"
+        >
+          <span v-if="avgFeeSyncRunning" class="spinner spinner-sm"></span>
+          <span v-else class="material-symbols-rounded" style="font-size: 18px;">calculate</span>
+          <span>{{ avgFeeSyncRunning ? 'Menghitung Average...' : 'Hitung Average Potongan' }}</span>
+        </button>
+
+        <button
+          type="button"
           class="btn btn-secondary harga-shopee-fee-btn"
-          title="Atur mode potongan (Manual atau Rata-rata per produk) dan simulasi"
+          title="Atur mode potongan, batas bulan pengambilan pesanan, dan simulasi"
           @click="openFeeModal"
         >
           <span class="material-symbols-rounded" style="font-size: 18px;">tune</span>
@@ -219,7 +231,7 @@
           <span class="harga-shopee-fee-pill">
             {{
               activeFeeConfig.feeMode === 'average'
-                ? 'Rata-rata (' + activeFeeConfig.historySampleLimit + ' psn)'
+                ? 'Rata-rata (' + (activeFeeConfig.historyLookbackMonths || 6) + ' bln • ' + activeFeeConfig.historySampleLimit + ' psn)'
                 : feeSummary.labelText
             }}
           </span>
@@ -366,55 +378,15 @@
               <span v-if="prod.hppDefault > 0" class="form-hint" style="margin: 0;">
                 &bull; HPP Def: {{ formatRupiah(prod.hppDefault) }}
               </span>
-              <div
-                v-if="activeFeeConfig.feeMode === 'average'"
-                class="harga-shopee-fee-tabs-wrap"
-                @click.stop
+              <span
+                class="harga-shopee-prod-fee-chip"
+                :class="{
+                  'is-fallback': getProductFeeConfig(prod)._activeChoice === 'fallback',
+                  'is-manual': getProductFeeConfig(prod)._activeChoice === 'manual'
+                }"
               >
-                <div class="harga-shopee-fee-tabs" role="tablist" aria-label="Pilih sumber potongan produk">
-                  <button
-                    type="button"
-                    role="tab"
-                    class="harga-shopee-fee-tab is-fallback"
-                    :class="{ 'is-active': getProductFeeConfig(prod)._activeChoice === 'fallback' }"
-                    :aria-selected="getProductFeeConfig(prod)._activeChoice === 'fallback'"
-                    title="Gunakan potongan cadangan (Fallback)"
-                    @click="setProductFeeChoice(prod, 'fallback')"
-                  >
-                    Fallback ({{ getProductFeeConfig(prod)._fallbackPercent }}%)
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    class="harga-shopee-fee-tab is-average"
-                    :class="{ 'is-active': getProductFeeConfig(prod)._activeChoice === 'average' }"
-                    :aria-selected="getProductFeeConfig(prod)._activeChoice === 'average'"
-                    :disabled="!getProductFeeConfig(prod)._hasAvgData"
-                    :title="
-                      getProductFeeConfig(prod)._hasAvgData
-                        ? 'Gunakan rata-rata riil dari ' + getProductFeeConfig(prod)._sampleCount + ' pesanan Shopee'
-                        : 'Belum ada data pesanan Shopee'
-                    "
-                    @click="setProductFeeChoice(prod, 'average')"
-                  >
-                    Rata-rata ({{
-                      getProductFeeConfig(prod)._hasAvgData
-                        ? getProductFeeConfig(prod)._avgPercent + '% • ' + getProductFeeConfig(prod)._sampleCount + ' psn'
-                        : '0 psn'
-                    }})
-                  </button>
-                </div>
-                <span
-                  v-if="
-                    getProductFeeConfig(prod)._isFallback &&
-                    getProductFeeConfig(prod)._sampleCount > 0 &&
-                    getProductFeeConfig(prod)._sampleCount < getProductFeeConfig(prod)._minSampleCount
-                  "
-                  class="harga-shopee-fee-tab-note"
-                >
-                  default fallback (&lt;{{ getProductFeeConfig(prod)._minSampleCount }} psn)
-                </span>
-              </div>
+                Potongan: {{ getProductFeeConfig(prod)._sourceLabel }}
+              </span>
             </div>
           </div>
         </div>
@@ -503,6 +475,118 @@
           >
             <span class="material-symbols-rounded" style="font-size: 15px;">close</span>
           </button>
+        </div>
+
+        <!-- Tab Pilihan Sumber Potongan (Tersedia untuk SEMUA produk: Fallback / Average / Manual) -->
+        <div class="harga-shopee-fee-selector-bar">
+          <div class="harga-shopee-fee-selector-label">
+            <span class="material-symbols-rounded" style="font-size: 16px;">percent</span>
+            <span>Sumber Potongan:</span>
+          </div>
+          <div class="harga-shopee-fee-tabs-wrap">
+            <div class="harga-shopee-fee-tabs" role="tablist" aria-label="Pilih sumber potongan produk">
+              <button
+                type="button"
+                role="tab"
+                class="harga-shopee-fee-tab is-fallback"
+                :class="{ 'is-active': getProductFeeConfig(prod)._activeChoice === 'fallback' }"
+                :aria-selected="getProductFeeConfig(prod)._activeChoice === 'fallback'"
+                title="Gunakan potongan cadangan (Fallback)"
+                @click="setProductFeeChoice(prod, 'fallback')"
+              >
+                Fallback ({{ getProductFeeConfig(prod)._fallbackPercent }}%)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="harga-shopee-fee-tab is-average"
+                :class="{ 'is-active': getProductFeeConfig(prod)._activeChoice === 'average' }"
+                :aria-selected="getProductFeeConfig(prod)._activeChoice === 'average'"
+                :disabled="!getProductFeeConfig(prod)._hasAvgData"
+                :title="
+                  getProductFeeConfig(prod)._hasAvgData
+                    ? 'Gunakan rata-rata riil dari ' + getProductFeeConfig(prod)._sampleCount + ' pesanan Shopee'
+                    : 'Belum ada data pesanan Shopee — klik Hitung Average Potongan terlebih dahulu'
+                "
+                @click="setProductFeeChoice(prod, 'average')"
+              >
+                Average ({{
+                  getProductFeeConfig(prod)._hasAvgData
+                    ? getProductFeeConfig(prod)._avgPercent + '% • ' + getProductFeeConfig(prod)._sampleCount + ' psn'
+                    : '0 psn'
+                }})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="harga-shopee-fee-tab is-manual"
+                :class="{ 'is-active': getProductFeeConfig(prod)._activeChoice === 'manual' }"
+                :aria-selected="getProductFeeConfig(prod)._activeChoice === 'manual'"
+                title="Input persen (%) potongan manual khusus produk ini"
+                @click="setProductFeeChoice(prod, 'manual')"
+              >
+                Manual ({{ getProductFeeConfig(prod)._manualLabel }})
+              </button>
+            </div>
+
+            <!-- Input % Manual per produk (muncul saat tab Manual aktif) -->
+            <div
+              v-if="getProductFeeConfig(prod)._activeChoice === 'manual'"
+              class="harga-shopee-manual-pct-wrap"
+            >
+              <div class="input-prefix-wrap harga-shopee-manual-pct-input">
+                <input
+                  :value="getManualPctDraft(prod)"
+                  type="number"
+                  min="0"
+                  max="95"
+                  step="0.1"
+                  class="form-control"
+                  placeholder="Mis: 15"
+                  aria-label="Persen potongan manual produk"
+                  @input="setManualPctDraft(prod.id, $event.target.value)"
+                  @keydown.enter.prevent="saveProductManualPercent(prod)"
+                />
+                <span class="input-prefix-label">%</span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm harga-shopee-manual-pct-btn"
+                @click="saveProductManualPercent(prod)"
+              >
+                Simpan
+              </button>
+              <button
+                v-if="getProductFeeConfig(prod)._hasCustomManualPercent"
+                type="button"
+                class="btn btn-ghost btn-icon"
+                style="min-height: 28px; width: 28px;"
+                title="Reset ke potongan manual default dari Pengaturan Harga"
+                @click="clearProductManualPercent(prod)"
+              >
+                <span class="material-symbols-rounded" style="font-size: 15px;">close</span>
+              </button>
+            </div>
+
+            <span
+              v-if="
+                getProductFeeConfig(prod)._activeChoice === 'fallback' &&
+                !getProductFeeConfig(prod)._isOverride &&
+                getProductFeeConfig(prod)._sampleCount > 0 &&
+                getProductFeeConfig(prod)._sampleCount < getProductFeeConfig(prod)._minSampleCount
+              "
+              class="harga-shopee-fee-tab-note"
+            >
+              default fallback (&lt;{{ getProductFeeConfig(prod)._minSampleCount }} psn)
+            </span>
+            <span
+              v-else-if="getProductFeeConfig(prod)._isOverride"
+              class="form-hint"
+              style="margin: 0; font-size: 11px;"
+            >
+              pilihan manual produk
+            </span>
+          </div>
         </div>
 
         <!-- Bar Ubah Varian Sekaligus (dipindahkan ke dalam kartu produk) -->
@@ -1022,6 +1106,24 @@
         </div>
 
         <div class="fee-modal-options">
+          <div class="form-group" style="margin-bottom: 0; grid-column: 1 / -1;">
+            <label class="form-label" for="fee-lookback-months">Batas Waktu Pengambilan Pesanan (Bulan)</label>
+            <div class="input-prefix-wrap" style="max-width: 240px;">
+              <input
+                id="fee-lookback-months"
+                v-model.number="feeDraft.historyLookbackMonths"
+                type="number"
+                min="1"
+                max="24"
+                step="1"
+                class="form-control"
+                placeholder="6"
+              />
+              <span class="input-prefix-label">Bulan</span>
+            </div>
+            <div class="form-hint">Contoh: isi <strong>2</strong> untuk hanya mengambil pesanan <strong>2 bulan terakhir</strong> saat Hitung Average Potongan, schedule 6 jam, dan Riwayat Pesanan (maks. 24 bulan).</div>
+          </div>
+
           <div class="form-group" style="margin-bottom: 0;">
             <label class="form-label" for="fee-profit-basis">Basis Perhitungan Target Profit</label>
             <select id="fee-profit-basis" v-model="feeDraft.profitBasis" class="form-select">
@@ -1135,7 +1237,7 @@
               Riwayat Pesanan &mdash; {{ recentModalProduk ? recentModalProduk.namaProduk : '' }}
             </h3>
             <div class="form-hint">
-              Disimpan di cache Firestore per produk agar langsung tampil instan. Klik <strong>Muat Ulang</strong> untuk tarik ulang dari API Shopee.
+              Rentang aktif: <strong>{{ activeFeeConfig.historyLookbackMonths || 6 }} bulan terakhir</strong> &bull; Disimpan di cache Firestore per produk agar langsung tampil instan. Klik <strong>Muat Ulang</strong> untuk tarik ulang dari API Shopee.
               <template v-if="recentHistorySourceLabel">
                 &bull; <strong>{{ recentHistorySourceLabel }}</strong>
               </template>
@@ -1192,7 +1294,12 @@
 
         <div v-if="isLoadingRecentOrders" class="empty-state" style="padding: 36px 16px;">
           <div class="spinner spinner-lg" style="margin-bottom: 10px;"></div>
-          <p>Mengambil hingga {{ recentHistoryLimit }} pesanan terakhir langsung dari API Shopee...</p>
+          <p v-if="loadingHistoryStage === 'firebase'">
+            Memuat cache riwayat pesanan dari Firebase...
+          </p>
+          <p v-else>
+            Mengambil hingga {{ recentHistoryLimit }} pesanan ({{ activeFeeConfig.historyLookbackMonths || 6 }} bulan terakhir) langsung dari API Shopee...
+          </p>
         </div>
 
         <template v-else-if="recentOrdersReport && recentOrdersReport.summary.orderCount > 0">
@@ -1326,8 +1433,12 @@
           <div class="empty-state-icon">
             <span class="material-symbols-rounded">receipt_long</span>
           </div>
-          <h3>Belum ada pesanan Shopee untuk produk ini</h3>
-          <p>Pastikan pesanan Shopee sudah disinkronkan lewat Pengaturan atau tombol Ambil Semua Pesanan.</p>
+          <h3>Tidak ada pesanan dalam {{ activeFeeConfig.historyLookbackMonths || 6 }} bulan terakhir</h3>
+          <p>
+            Produk ini tidak memiliki pesanan non-batal pada rentang {{ activeFeeConfig.historyLookbackMonths || 6 }} bulan terakhir
+            <template v-if="recentHistorySourceLabel"> ({{ recentHistorySourceLabel }})</template>.
+            Naikkan batas bulan di <strong>Pengaturan Harga</strong> atau klik <strong>Muat Ulang</strong> bila ingin mengecek ulang ke Shopee.
+          </p>
         </div>
       </div>
 
@@ -1542,7 +1653,15 @@ export default {
     },
     productAvgFees: {
       type: Object,
-      default: null
+      default: function () {
+        return null;
+      }
+    },
+    preloadedProductHistory: {
+      type: Object,
+      default: function () {
+        return {};
+      }
     },
     ordersList: {
       type: Array,
@@ -1553,6 +1672,14 @@ export default {
     loadingOrders: {
       type: Boolean,
       default: false
+    },
+    avgFeeSyncRunning: {
+      type: Boolean,
+      default: false
+    },
+    avgFeesSyncVersion: {
+      type: Number,
+      default: 0
     },
     loading: {
       type: Boolean,
@@ -1567,8 +1694,34 @@ export default {
     'edit-produk',
     'save-price-fees',
     'avg-fees-updated',
+    'run-avg-fee-sync',
     'request-orders'
   ],
+  watch: {
+    preloadedProductHistory: {
+      immediate: true,
+      handler: function (nextMap) {
+        if (!nextMap || typeof nextMap !== 'object' || !Object.keys(nextMap).length) return;
+        this.firestoreHistoryCache = Object.assign({}, this.firestoreHistoryCache, nextMap);
+        this.apiHistoryCache = {};
+        this.recentHistoryMetaMap = {};
+      }
+    },
+    avgFeesSyncVersion: function () {
+      this.apiHistoryCache = {};
+      this.recentHistoryMetaMap = {};
+      this.localProductAvgFees = null;
+      if (this.preloadedProductHistory && Object.keys(this.preloadedProductHistory).length) {
+        this.firestoreHistoryCache = Object.assign(
+          {},
+          this.firestoreHistoryCache,
+          this.preloadedProductHistory
+        );
+      } else {
+        this.firestoreHistoryCache = {};
+      }
+    }
+  },
   data: function () {
     return {
       searchQuery: '',
@@ -1578,6 +1731,8 @@ export default {
       pushedFilter: '',
       sessionPushedMap: {},
       localProductFeeOverrides: {},
+      localProductManualPercents: {},
+      manualPctDraftMap: {},
       expandedIds: {},
       selectedItemIdMap: {},
       draftPrices: {},
@@ -1606,6 +1761,7 @@ export default {
       recentHistoryMetaMap: {},
       firestoreHistoryCache: {},
       fetchingLocalOrders: false,
+      loadingHistoryStage: '',
       confirmModalOpen: false,
       confirmTargets: [],
       pushState: 'confirm',
@@ -1754,14 +1910,14 @@ export default {
     },
     recentOrdersReport: function () {
       if (!this.recentModalProduk) return null;
-      var cacheKey = this.recentModalProduk.id + '::' + this.recentHistoryLimit;
+      var cacheKey = this.getHistoryCacheKey(this.recentModalProduk.id, this.recentHistoryLimit);
       var rawOrders = this.apiHistoryCache[cacheKey];
       if (!Array.isArray(rawOrders)) return null;
       return buildLiveApiOrdersReport(this.recentModalProduk, rawOrders);
     },
     currentRecentHistoryMeta: function () {
       if (!this.recentModalProduk) return null;
-      var cacheKey = this.recentModalProduk.id + '::' + this.recentHistoryLimit;
+      var cacheKey = this.getHistoryCacheKey(this.recentModalProduk.id, this.recentHistoryLimit);
       return this.recentHistoryMetaMap[cacheKey] || null;
     }
   },
@@ -1820,16 +1976,146 @@ export default {
         this.localProductFeeOverrides || {}
       );
     },
+    getEffectiveProductManualPercents: function () {
+      var merged = Object.assign(
+        {},
+        (this.activeFeeConfig && this.activeFeeConfig.productManualFeePercents) || {}
+      );
+      var local = this.localProductManualPercents || {};
+      Object.keys(local).forEach(function (k) {
+        if (local[k] === null) {
+          delete merged[k];
+        } else {
+          merged[k] = local[k];
+        }
+      });
+      return merged;
+    },
+    getManualPctDraft: function (prod) {
+      if (!prod || !prod.id) return '';
+      var pId = String(prod.id);
+      if (Object.prototype.hasOwnProperty.call(this.manualPctDraftMap, pId)) {
+        return this.manualPctDraftMap[pId];
+      }
+      var savedMap = this.getEffectiveProductManualPercents();
+      if (Object.prototype.hasOwnProperty.call(savedMap, pId)) {
+        return String(savedMap[pId]);
+      }
+      return '';
+    },
+    setManualPctDraft: function (produkId, val) {
+      this.manualPctDraftMap = Object.assign({}, this.manualPctDraftMap, {
+        [String(produkId)]: val
+      });
+    },
+    saveProductManualPercent: async function (prod) {
+      if (!prod || !prod.id) return;
+      var pId = String(prod.id);
+      var raw = this.getManualPctDraft(prod);
+      if (raw === '' || raw === null || raw === undefined) {
+        await this.clearProductManualPercent(prod);
+        return;
+      }
+      var num = Number(raw);
+      if (!isFinite(num) || num < 0 || num > 95) {
+        this.$emit('notify', {
+          type: 'warning',
+          message: 'Persen potongan manual harus antara 0 sampai 95%.'
+        });
+        return;
+      }
+      var cleanPct = Math.round(num * 100) / 100;
+      var nextManualMap = this.getEffectiveProductManualPercents();
+      nextManualMap[pId] = cleanPct;
+
+      this.localProductManualPercents = Object.assign({}, this.localProductManualPercents, {
+        [pId]: cleanPct
+      });
+      this.manualPctDraftMap = Object.assign({}, this.manualPctDraftMap, {
+        [pId]: String(cleanPct)
+      });
+
+      var updatedConfig = ZcpSettingsService.normalizeShopeePriceFees(
+        Object.assign({}, this.activeFeeConfig, {
+          productFeeOverrides: this.getEffectiveProductFeeOverrides(),
+          productManualFeePercents: nextManualMap
+        })
+      );
+      this.$emit('save-price-fees', updatedConfig);
+      try {
+        await ZcpSettingsService.updateShopeePriceFees(updatedConfig);
+        this.$emit('notify', {
+          type: 'success',
+          message: 'Potongan manual "' + prod.namaProduk + '" disimpan: ' + cleanPct + '%.'
+        });
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal menyimpan potongan manual produk.'
+        });
+      }
+    },
+    clearProductManualPercent: async function (prod) {
+      if (!prod || !prod.id) return;
+      var pId = String(prod.id);
+      var nextManualMap = this.getEffectiveProductManualPercents();
+      delete nextManualMap[pId];
+
+      this.localProductManualPercents = Object.assign({}, this.localProductManualPercents, {
+        [pId]: null
+      });
+      var nextDraft = Object.assign({}, this.manualPctDraftMap);
+      delete nextDraft[pId];
+      this.manualPctDraftMap = nextDraft;
+
+      var updatedConfig = ZcpSettingsService.normalizeShopeePriceFees(
+        Object.assign({}, this.activeFeeConfig, {
+          productFeeOverrides: this.getEffectiveProductFeeOverrides(),
+          productManualFeePercents: nextManualMap
+        })
+      );
+      this.$emit('save-price-fees', updatedConfig);
+      try {
+        await ZcpSettingsService.updateShopeePriceFees(updatedConfig);
+        this.$emit('notify', {
+          type: 'info',
+          message: 'Potongan manual "' + prod.namaProduk + '" dikembalikan ke default Pengaturan Harga.'
+        });
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message: (err && err.message) || 'Gagal mereset potongan manual produk.'
+        });
+      }
+    },
     getProductFeeConfig: function (prod) {
       var pId = prod && prod.id ? String(prod.id) : '';
       var mergedOverrides = this.getEffectiveProductFeeOverrides();
+      var mergedManual = this.getEffectiveProductManualPercents();
       var overrideMode = pId ? mergedOverrides[pId] : '';
+      var customManualPct =
+        pId && Object.prototype.hasOwnProperty.call(mergedManual, pId)
+          ? mergedManual[pId]
+          : null;
       return resolveEffectiveFeeConfigForProduct(
         prod,
         this.activeFeeConfig,
         this.effectiveProductAvgFees,
-        overrideMode
+        overrideMode,
+        customManualPct
       );
+    },
+    getHistoryCacheKey: function (prodId, limit) {
+      var months = Math.min(24, Math.max(1, Math.round(Number(this.activeFeeConfig.historyLookbackMonths) || 6)));
+      return String(prodId || '') + '::' + (Number(limit) || 30) + '::' + months + 'm';
+    },
+    triggerBackgroundAvgFeeSync: function () {
+      if (this.avgFeeSyncRunning || !this.effectiveGasUrl) return;
+      var months = Math.min(24, Math.max(1, Math.round(Number(this.activeFeeConfig.historyLookbackMonths) || 6)));
+      this.$emit('run-avg-fee-sync', {
+        sampleLimit: Number(this.activeFeeConfig.historySampleLimit) || 30,
+        lookbackMonths: months
+      });
     },
     setProductFeeChoice: async function (prod, choice) {
       if (!prod || !prod.id) return;
@@ -1838,10 +2124,16 @@ export default {
       if (choice === 'average' && !currentCfg._hasAvgData) {
         return;
       }
-      var defaultChoice =
-        currentCfg._sampleCount >= currentCfg._minSampleCount && currentCfg._hasAvgData
-          ? 'average'
-          : 'fallback';
+      if (choice !== 'fallback' && choice !== 'average' && choice !== 'manual') {
+        return;
+      }
+      var defaultChoice = currentCfg._defaultChoice || (
+        this.activeFeeConfig.feeMode === 'average'
+          ? currentCfg._sampleCount >= currentCfg._minSampleCount && currentCfg._hasAvgData
+            ? 'average'
+            : 'fallback'
+          : 'manual'
+      );
       var nextOverrides = this.getEffectiveProductFeeOverrides();
       if (choice === defaultChoice) {
         delete nextOverrides[pId];
@@ -1849,18 +2141,20 @@ export default {
         nextOverrides[pId] = choice;
       }
 
-      this.localProductFeeOverrides = Object.assign({}, this.localProductFeeOverrides, {
-        [pId]: choice === defaultChoice ? undefined : choice
-      });
       if (choice === defaultChoice) {
         var cleanedLocal = Object.assign({}, this.localProductFeeOverrides);
         delete cleanedLocal[pId];
         this.localProductFeeOverrides = cleanedLocal;
+      } else {
+        this.localProductFeeOverrides = Object.assign({}, this.localProductFeeOverrides, {
+          [pId]: choice
+        });
       }
 
       var updatedConfig = ZcpSettingsService.normalizeShopeePriceFees(
         Object.assign({}, this.activeFeeConfig, {
-          productFeeOverrides: nextOverrides
+          productFeeOverrides: nextOverrides,
+          productManualFeePercents: this.getEffectiveProductManualPercents()
         })
       );
       this.$emit('save-price-fees', updatedConfig);
@@ -2282,10 +2576,12 @@ export default {
       this.feeDraft = {
         feeMode: current.feeMode === 'average' ? 'average' : 'manual',
         historySampleLimit: Number(current.historySampleLimit) || 30,
+        historyLookbackMonths: Number(current.historyLookbackMonths) || 6,
         minAvgSampleCount: Number(current.minAvgSampleCount) || 5,
         fallbackAvgFeePercent:
           current.fallbackAvgFeePercent !== undefined ? current.fallbackAvgFeePercent : 12,
         productFeeOverrides: this.getEffectiveProductFeeOverrides(),
+        productManualFeePercents: this.getEffectiveProductManualPercents(),
         items: (current.items || []).map(function (it) {
           return Object.assign({}, it);
         }),
@@ -2336,9 +2632,11 @@ export default {
       this.feeDraft = {
         feeMode: def.feeMode || 'manual',
         historySampleLimit: def.historySampleLimit || 30,
+        historyLookbackMonths: def.historyLookbackMonths || 6,
         minAvgSampleCount: def.minAvgSampleCount || 5,
         fallbackAvgFeePercent: def.fallbackAvgFeePercent !== undefined ? def.fallbackAvgFeePercent : 12,
         productFeeOverrides: {},
+        productManualFeePercents: {},
         items: def.items.map(function (it) {
           return Object.assign({}, it);
         }),
@@ -2353,14 +2651,16 @@ export default {
       try {
         var saved = await ZcpSettingsService.updateShopeePriceFees(this.feeDraft);
         this.localProductFeeOverrides = {};
+        this.localProductManualPercents = {};
+        this.manualPctDraftMap = {};
         this.$emit('save-price-fees', saved);
         this.feeModalOpen = false;
         this.$emit('notify', {
           type: 'success',
           message:
             saved.feeMode === 'average'
-              ? 'Pengaturan Harga disimpan (Mode Rata-rata, min ' + saved.minAvgSampleCount + ' psn, sampel ' + saved.historySampleLimit + ' psn).'
-              : 'Pengaturan Harga disimpan (' + summarizeFeeConfig(saved).labelText + ').'
+              ? 'Pengaturan Harga disimpan (Mode Rata-rata, ' + saved.historyLookbackMonths + ' bln, min ' + saved.minAvgSampleCount + ' psn, sampel ' + saved.historySampleLimit + ' psn).'
+              : 'Pengaturan Harga disimpan (' + summarizeFeeConfig(saved).labelText + ', ' + saved.historyLookbackMonths + ' bln).'
         });
       } catch (err) {
         this.$emit('notify', {
@@ -2395,7 +2695,8 @@ export default {
     loadRecentHistoryFromApi: async function (prod, limit, forceRefresh) {
       if (!prod) return;
       var cleanLimit = Number(limit) || 30;
-      var cacheKey = prod.id + '::' + cleanLimit;
+      var lookbackMonths = Math.min(24, Math.max(1, Math.round(Number(this.activeFeeConfig.historyLookbackMonths) || 6)));
+      var cacheKey = this.getHistoryCacheKey(prod.id, cleanLimit);
       this.recentHistoryError = '';
 
       // 1. Cek cache memori (instan, 0 read)
@@ -2408,52 +2709,87 @@ export default {
         return;
       }
 
-      // 2. Cek cache Firestore 1 dokumen per produk (instan, 1 read, tanpa tunggu API Shopee)
+      // 2. Cek cache preload memori (hasil Hitung Average) & cache Firestore 1 dokumen per produk
       if (!forceRefresh) {
-        var cachedDoc = this.firestoreHistoryCache[prod.id];
-        if (!cachedDoc) {
+        var cachedDoc =
+          this.firestoreHistoryCache[prod.id] ||
+          (this.preloadedProductHistory && this.preloadedProductHistory[prod.id]) ||
+          null;
+        if (cachedDoc) {
+          this.firestoreHistoryCache = Object.assign({}, this.firestoreHistoryCache, {
+            [prod.id]: cachedDoc
+          });
+        } else {
+          this.loadingHistoryStage = 'firebase';
           this.fetchingLocalOrders = true;
           try {
             cachedDoc = await ZcpSettingsService.fetchShopeeProductHistory(prod.id);
-            if (cachedDoc) {
+            if (cachedDoc && cachedDoc._permissionDenied) {
+              this.recentHistorySourceLabel =
+                'Cache Firebase ditolak — publish firestore.rules';
+              cachedDoc = null;
+            } else if (cachedDoc) {
               this.firestoreHistoryCache = Object.assign({}, this.firestoreHistoryCache, {
                 [prod.id]: cachedDoc
               });
             }
           } finally {
             this.fetchingLocalOrders = false;
+            this.loadingHistoryStage = '';
           }
         }
-        if (
-          cachedDoc &&
-          Array.isArray(cachedDoc.orders) &&
-          cachedDoc.orders.length > 0 &&
-          (cachedDoc.sampleLimit >= cleanLimit || cachedDoc.orders.length >= cleanLimit)
-        ) {
-          var sliced = cachedDoc.orders.slice(0, cleanLimit);
-          this.apiHistoryCache = Object.assign({}, this.apiHistoryCache, {
-            [cacheKey]: sliced
-          });
-          this.recentHistoryMetaMap = Object.assign({}, this.recentHistoryMetaMap, {
-            [cacheKey]: {
-              truncatedByBudget: Boolean(cachedDoc.truncatedByBudget),
-              windowsScanned: Number(cachedDoc.windowsScanned) || 0
+
+        if (cachedDoc && Array.isArray(cachedDoc.orders)) {
+          var isTruncatedCache = Boolean(cachedDoc.truncatedByBudget);
+          var hasEnoughSample =
+            cachedDoc.sampleLimit >= cleanLimit || cachedDoc.orders.length >= cleanLimit;
+          var hasUsableEmpty = cachedDoc.orders.length > 0 || !isTruncatedCache;
+          var rawCachedMonths = cachedDoc.lookbackMonths;
+          var exactMonthsMatch = rawCachedMonths === lookbackMonths;
+          var canSliceOlderCache =
+            (rawCachedMonths === null ||
+              rawCachedMonths === undefined ||
+              Number(rawCachedMonths) > lookbackMonths) &&
+            !isTruncatedCache;
+
+          if (hasEnoughSample && hasUsableEmpty && (exactMonthsMatch || canSliceOlderCache)) {
+            var matchedOrders = cachedDoc.orders;
+            var filteredLocally = false;
+            if (!exactMonthsMatch && canSliceOlderCache) {
+              var cutoffSec = Math.floor(Date.now() / 1000) - lookbackMonths * 30 * 86400;
+              matchedOrders = cachedDoc.orders.filter(function (o) {
+                var ct = Number((o && o.createTime) || 0);
+                return ct <= 0 || ct >= cutoffSec;
+              });
+              filteredLocally = true;
             }
-          });
-          this.recentHistorySourceLabel = cachedDoc.savedAt
-            ? 'Dari Firebase (' + this.formatIsoShort(cachedDoc.savedAt) + ')'
-            : 'Dari Firebase';
-          return;
+            var sliced = matchedOrders.slice(0, cleanLimit);
+            this.apiHistoryCache = Object.assign({}, this.apiHistoryCache, {
+              [cacheKey]: sliced
+            });
+            this.recentHistoryMetaMap = Object.assign({}, this.recentHistoryMetaMap, {
+              [cacheKey]: {
+                truncatedByBudget: isTruncatedCache,
+                windowsScanned: Number(cachedDoc.windowsScanned) || 0
+              }
+            });
+            var tsLabel = cachedDoc.savedAt ? ' (' + this.formatIsoShort(cachedDoc.savedAt) + ')' : '';
+            this.recentHistorySourceLabel = filteredLocally
+              ? 'Dari Firebase' + tsLabel + ', difilter ' + lookbackMonths + ' bln'
+              : 'Dari Firebase' + tsLabel;
+            return;
+          }
         }
       }
 
-      // 3. Jika belum ada cache / minta lebih banyak / klik Muat Ulang -> ambil dari API Shopee
+      // 3. Jika belum ada cache / minta lebih banyak / ubah bulan lebih lebar / klik Muat Ulang -> ambil dari API Shopee
       if (!this.effectiveGasUrl) {
         this.recentHistoryError =
           'URL Google Apps Script (GAS_URL) belum diisi di Pengaturan > Umum & Tampilan.';
         return;
       }
 
+      this.loadingHistoryStage = 'api';
       this.fetchingLocalOrders = true;
       try {
         var res = await ZcpShopeeGatewayService.fetchProductOrderHistory(
@@ -2461,7 +2797,9 @@ export default {
             produkId: prod.id,
             itemIds: this.getShopeeItemIds(prod),
             productName: prod.namaProduk,
-            limit: cleanLimit
+            limit: cleanLimit,
+            lookbackMonths: lookbackMonths,
+            maxLookbackDays: lookbackMonths * 30
           },
           {
             gasUrl: this.effectiveGasUrl,
@@ -2484,6 +2822,7 @@ export default {
               orders: fetchedOrders,
               avgStats: (res && res.avgStats) || null,
               sampleLimit: cleanLimit,
+              lookbackMonths: lookbackMonths,
               truncatedByBudget: isTruncated,
               windowsScanned: windowsScanned,
               savedAt: nowIso
@@ -2520,6 +2859,7 @@ export default {
           (err && err.message) || 'Gagal mengambil riwayat pesanan dari API Shopee.';
       } finally {
         this.fetchingLocalOrders = false;
+        this.loadingHistoryStage = '';
       }
     },
 

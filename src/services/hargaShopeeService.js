@@ -1270,7 +1270,8 @@ export function resolveEffectiveFeeConfigForProduct(
   produk,
   globalFeeConfig,
   productAvgFeesDoc,
-  overrideMode
+  overrideMode,
+  customManualPercent
 ) {
   var cfg = globalFeeConfig && typeof globalFeeConfig === 'object' ? globalFeeConfig : {};
   var simTargets = Array.isArray(cfg.simTargets) ? cfg.simTargets : [5, 10, 15, 20];
@@ -1280,25 +1281,7 @@ export function resolveEffectiveFeeConfigForProduct(
     rNum === 0 || rNum === 100 || rNum === 500 || rNum === 1000 ? rNum : 500;
   var minSamplesRaw = Math.round(Number(cfg.minAvgSampleCount));
   var minSamples = isFinite(minSamplesRaw) && minSamplesRaw >= 1 ? Math.min(50, minSamplesRaw) : 5;
-
-  if (cfg.feeMode !== 'average') {
-    return Object.assign({}, cfg, {
-      profitBasis: profitBasis,
-      simRounding: simRounding,
-      simTargets: simTargets,
-      minAvgSampleCount: minSamples,
-      _source: 'manual',
-      _activeChoice: 'manual',
-      _sourceLabel: summarizeFeeConfig(cfg).labelText,
-      _sampleCount: 0,
-      _minSampleCount: minSamples,
-      _hasAvgData: false,
-      _avgPercent: null,
-      _fallbackPercent: 0,
-      _isOverride: false,
-      _isFallback: false
-    });
-  }
+  var manualSummary = summarizeFeeConfig(cfg);
 
   var pId = produk && produk.id ? String(produk.id) : '';
   var byProd =
@@ -1337,23 +1320,103 @@ export function resolveEffectiveFeeConfigForProduct(
       ? cfg.productFeeOverrides
       : {};
   var rawOverride = overrideMode || (pId ? overrides[pId] : '');
-  var cleanOverride = rawOverride === 'fallback' || rawOverride === 'average' ? rawOverride : '';
+  var cleanOverride =
+    rawOverride === 'fallback' || rawOverride === 'average' || rawOverride === 'manual'
+      ? rawOverride
+      : '';
 
-  var defaultChoice = sampleCount >= minSamples ? 'average' : 'fallback';
-  var useAverage = false;
-  var isOverride = false;
-  if (cleanOverride === 'fallback') {
-    useAverage = false;
-    isOverride = defaultChoice !== 'fallback';
+  var defaultChoice =
+    cfg.feeMode === 'average'
+      ? sampleCount >= minSamples && hasValidAvg
+        ? 'average'
+        : 'fallback'
+      : 'manual';
+
+  var activeChoice = defaultChoice;
+  if (cleanOverride === 'manual') {
+    activeChoice = 'manual';
+  } else if (cleanOverride === 'fallback') {
+    activeChoice = 'fallback';
   } else if (cleanOverride === 'average' && hasValidAvg) {
-    useAverage = true;
-    isOverride = defaultChoice !== 'average';
-  } else {
-    useAverage = sampleCount >= minSamples && hasValidAvg;
+    activeChoice = 'average';
+  } else if (cleanOverride === 'average' && !hasValidAvg) {
+    activeChoice = 'fallback';
   }
 
-  if (useAverage) {
-    return {
+  var manualPercents =
+    cfg.productManualFeePercents && typeof cfg.productManualFeePercents === 'object'
+      ? cfg.productManualFeePercents
+      : {};
+  var rawCustomManual =
+    customManualPercent !== undefined
+      ? customManualPercent
+      : pId && Object.prototype.hasOwnProperty.call(manualPercents, pId)
+        ? manualPercents[pId]
+        : null;
+  var parsedCustomManual = Number(rawCustomManual);
+  var hasCustomManualPercent =
+    rawCustomManual !== '' &&
+    rawCustomManual !== null &&
+    rawCustomManual !== undefined &&
+    isFinite(parsedCustomManual) &&
+    parsedCustomManual >= 0;
+  var customManualPct = hasCustomManualPercent
+    ? Math.min(95, Math.round(parsedCustomManual * 100) / 100)
+    : null;
+  var effectiveManualLabel = hasCustomManualPercent
+    ? customManualPct + '%'
+    : manualSummary.labelText;
+
+  var isOverride = activeChoice !== defaultChoice;
+  var baseMeta = {
+    profitBasis: profitBasis,
+    simRounding: simRounding,
+    simTargets: simTargets,
+    minAvgSampleCount: minSamples,
+    _activeChoice: activeChoice,
+    _defaultChoice: defaultChoice,
+    _sampleCount: sampleCount,
+    _minSampleCount: minSamples,
+    _sampleLimit: Number((entry && entry.sampleLimit) || cfg.historySampleLimit) || 30,
+    _hasAvgData: hasValidAvg,
+    _avgPercent: avgPct,
+    _fallbackPercent: fallbackPct,
+    _hasCustomManualPercent: hasCustomManualPercent,
+    _manualPercent: customManualPct,
+    _manualLabel: effectiveManualLabel,
+    _isOverride: isOverride,
+    _isFallback: activeChoice === 'fallback',
+    _updatedAt: String((entry && entry.updatedAt) || '')
+  };
+
+  if (activeChoice === 'manual') {
+    if (hasCustomManualPercent) {
+      return Object.assign({}, baseMeta, {
+        feeMode: 'manual',
+        items: [
+          {
+            id: 'manual_prod',
+            name: 'Potongan Manual Produk',
+            type: 'percent',
+            value: customManualPct,
+            active: true
+          }
+        ],
+        _source: 'manual',
+        _sourceLabel: customManualPct + '% (manual)'
+      });
+    }
+    return Object.assign({}, cfg, baseMeta, {
+      feeMode: 'manual',
+      _source: 'manual',
+      _sourceLabel: isOverride
+        ? manualSummary.labelText + ' (manual)'
+        : manualSummary.labelText
+    });
+  }
+
+  if (activeChoice === 'average') {
+    return Object.assign({}, baseMeta, {
       feeMode: 'average',
       items: [
         {
@@ -1364,23 +1427,9 @@ export function resolveEffectiveFeeConfigForProduct(
           active: true
         }
       ],
-      profitBasis: profitBasis,
-      simRounding: simRounding,
-      simTargets: simTargets,
-      minAvgSampleCount: minSamples,
       _source: 'product_average',
-      _activeChoice: 'average',
-      _sourceLabel: avgPct + '% (rata-rata ' + sampleCount + ' psn)',
-      _sampleCount: sampleCount,
-      _minSampleCount: minSamples,
-      _sampleLimit: Number(entry.sampleLimit) || Number(cfg.historySampleLimit) || 30,
-      _hasAvgData: true,
-      _avgPercent: avgPct,
-      _fallbackPercent: fallbackPct,
-      _isOverride: isOverride,
-      _isFallback: false,
-      _updatedAt: String((entry && entry.updatedAt) || '')
-    };
+      _sourceLabel: avgPct + '% (rata-rata ' + sampleCount + ' psn)'
+    });
   }
 
   var fbLabel =
@@ -1390,7 +1439,7 @@ export function resolveEffectiveFeeConfigForProduct(
         ? fallbackPct + '% (fallback, baru ' + sampleCount + '/' + minSamples + ' psn)'
         : fallbackPct + '% (fallback, 0 psn)';
 
-  return {
+  return Object.assign({}, baseMeta, {
     feeMode: 'average',
     items: [
       {
@@ -1401,23 +1450,9 @@ export function resolveEffectiveFeeConfigForProduct(
         active: true
       }
     ],
-    profitBasis: profitBasis,
-    simRounding: simRounding,
-    simTargets: simTargets,
-    minAvgSampleCount: minSamples,
     _source: 'fallback',
-    _activeChoice: 'fallback',
-    _sourceLabel: fbLabel,
-    _sampleCount: sampleCount,
-    _minSampleCount: minSamples,
-    _sampleLimit: Number((entry && entry.sampleLimit) || cfg.historySampleLimit) || 30,
-    _hasAvgData: hasValidAvg,
-    _avgPercent: avgPct,
-    _fallbackPercent: fallbackPct,
-    _isOverride: isOverride,
-    _isFallback: true,
-    _updatedAt: String((entry && entry.updatedAt) || '')
-  };
+    _sourceLabel: fbLabel
+  });
 }
 
 /**

@@ -1860,8 +1860,13 @@ export default {
       try {
         var feesCfg = await ZcpSettingsService.fetchShopeePriceFees();
         var sampleLimit = (feesCfg && Number(feesCfg.historySampleLimit)) || 30;
+        var lookbackMonths = (feesCfg && Number(feesCfg.historyLookbackMonths)) || 6;
         var res = await ZcpShopeeGatewayService.runAverageFeeSync(
-          { sampleLimit: sampleLimit },
+          {
+            sampleLimit: sampleLimit,
+            lookbackMonths: lookbackMonths,
+            maxLookbackDays: lookbackMonths * 30
+          },
           {
             gasUrl: this.effectiveGasUrl,
             apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''

@@ -18,9 +18,11 @@ var ALLOWED_HISTORY_SAMPLE_LIMITS = [10, 30, 50, 70, 100];
 var DEFAULT_SHOPEE_PRICE_FEES = {
   feeMode: 'manual',
   historySampleLimit: 30,
+  historyLookbackMonths: 6,
   minAvgSampleCount: 5,
   fallbackAvgFeePercent: 12,
   productFeeOverrides: {},
+  productManualFeePercents: {},
   items: [
     { id: 'fee_admin', name: 'Biaya Admin / Komisi Shopee', type: 'percent', value: 8, active: true },
     { id: 'fee_xtra', name: 'Gratis Ongkir XTRA', type: 'percent', value: 4, active: true },
@@ -111,6 +113,12 @@ function normalizeHistorySampleLimit(raw) {
   return 30;
 }
 
+function normalizeHistoryLookbackMonths(raw) {
+  var num = Math.round(Number(raw));
+  if (!isFinite(num) || num < 1) return DEFAULT_SHOPEE_PRICE_FEES.historyLookbackMonths;
+  return Math.min(24, num);
+}
+
 function normalizeMinAvgSampleCount(raw) {
   var num = Math.round(Number(raw));
   if (!isFinite(num) || num < 1) return DEFAULT_SHOPEE_PRICE_FEES.minAvgSampleCount;
@@ -123,9 +131,24 @@ function normalizeProductFeeOverrides(raw) {
   Object.keys(raw).forEach(function (key) {
     var cleanKey = String(key || '').trim();
     var val = raw[key];
-    if (cleanKey && (val === 'fallback' || val === 'average')) {
+    if (cleanKey && (val === 'fallback' || val === 'average' || val === 'manual')) {
       out[cleanKey] = val;
     }
+  });
+  return out;
+}
+
+function normalizeProductManualFeePercents(raw) {
+  var out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(function (key) {
+    var cleanKey = String(key || '').trim();
+    if (!cleanKey) return;
+    var val = raw[key];
+    if (val === '' || val === null || val === undefined) return;
+    var num = Number(val);
+    if (!isFinite(num) || num < 0) return;
+    out[cleanKey] = Math.min(95, Math.round(num * 100) / 100);
   });
   return out;
 }
@@ -134,9 +157,11 @@ function cloneDefaultShopeePriceFees() {
   return {
     feeMode: DEFAULT_SHOPEE_PRICE_FEES.feeMode,
     historySampleLimit: DEFAULT_SHOPEE_PRICE_FEES.historySampleLimit,
+    historyLookbackMonths: DEFAULT_SHOPEE_PRICE_FEES.historyLookbackMonths,
     minAvgSampleCount: DEFAULT_SHOPEE_PRICE_FEES.minAvgSampleCount,
     fallbackAvgFeePercent: DEFAULT_SHOPEE_PRICE_FEES.fallbackAvgFeePercent,
     productFeeOverrides: {},
+    productManualFeePercents: {},
     items: DEFAULT_SHOPEE_PRICE_FEES.items.map(function (it) {
       return Object.assign({}, it);
     }),
@@ -178,8 +203,10 @@ function normalizeShopeePriceFees(raw) {
   }
   var feeMode = raw.feeMode === 'average' ? 'average' : 'manual';
   var historySampleLimit = normalizeHistorySampleLimit(raw.historySampleLimit);
+  var historyLookbackMonths = normalizeHistoryLookbackMonths(raw.historyLookbackMonths);
   var minAvgSampleCount = normalizeMinAvgSampleCount(raw.minAvgSampleCount);
   var productFeeOverrides = normalizeProductFeeOverrides(raw.productFeeOverrides);
+  var productManualFeePercents = normalizeProductManualFeePercents(raw.productManualFeePercents);
   var fbNum = Number(raw.fallbackAvgFeePercent);
   var fallbackAvgFeePercent =
     raw.fallbackAvgFeePercent === '' || raw.fallbackAvgFeePercent === null || raw.fallbackAvgFeePercent === undefined || !isFinite(fbNum)
@@ -193,9 +220,11 @@ function normalizeShopeePriceFees(raw) {
   return {
     feeMode: feeMode,
     historySampleLimit: historySampleLimit,
+    historyLookbackMonths: historyLookbackMonths,
     minAvgSampleCount: minAvgSampleCount,
     fallbackAvgFeePercent: fallbackAvgFeePercent,
     productFeeOverrides: productFeeOverrides,
+    productManualFeePercents: productManualFeePercents,
     items: cleanItems,
     profitBasis: basis,
     simRounding: simRounding,
@@ -643,7 +672,9 @@ export const ZcpSettingsService = {
         targetName: 'Pengaturan Harga',
         details:
           clean.feeMode === 'average'
-            ? 'Mode: Rata-rata pesanan (sampel ' +
+            ? 'Mode: Rata-rata pesanan (' +
+              clean.historyLookbackMonths +
+              ' bln, sampel ' +
               clean.historySampleLimit +
               ' psn, min ' +
               clean.minAvgSampleCount +
@@ -654,7 +685,9 @@ export const ZcpSettingsService = {
               ')'
             : 'Mode: Manual ' +
               clean.items.length +
-              ' item potongan (aktif: ' +
+              ' item potongan (' +
+              clean.historyLookbackMonths +
+              ' bln, aktif: ' +
               (Math.round(pct * 100) / 100) +
               '% + Rp ' +
               Math.round(fix).toLocaleString('id-ID') +
@@ -671,6 +704,7 @@ export const ZcpSettingsService = {
       byProdukId: {},
       globalAvgFeePercent: 0,
       sampleLimit: 30,
+      lookbackMonths: 6,
       totalProductsAnalyzed: 0,
       totalLinkedProducts: 0,
       lastRunAt: '',
@@ -692,6 +726,7 @@ export const ZcpSettingsService = {
               : {},
           globalAvgFeePercent: Number(data.globalAvgFeePercent) || 0,
           sampleLimit: normalizeHistorySampleLimit(data.sampleLimit),
+          lookbackMonths: normalizeHistoryLookbackMonths(data.lookbackMonths),
           totalProductsAnalyzed: Number(data.totalProductsAnalyzed) || 0,
           totalLinkedProducts: Number(data.totalLinkedProducts) || 0,
           lastRunAt: String(data.lastRunAt || ''),
@@ -738,11 +773,21 @@ export const ZcpSettingsService = {
         orders: Array.isArray(data.orders) ? data.orders : [],
         avgStats: data.avgStats || null,
         sampleLimit: normalizeHistorySampleLimit(data.sampleLimit),
+        lookbackMonths:
+          data.lookbackMonths !== undefined && data.lookbackMonths !== null
+            ? normalizeHistoryLookbackMonths(data.lookbackMonths)
+            : null,
         truncatedByBudget: Boolean(data.truncatedByBudget),
         windowsScanned: Number(data.windowsScanned) || 0,
         savedAt: String(data.savedAt || '')
       };
     } catch (err) {
+      if (err && err.code === 'permission-denied') {
+        return {
+          _permissionDenied: true,
+          _error: err.message || 'Permission denied'
+        };
+      }
       return null;
     }
   }

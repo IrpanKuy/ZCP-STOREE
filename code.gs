@@ -7481,6 +7481,12 @@ function spNormalizeHistorySampleLimit(raw) {
   return 30;
 }
 
+function spNormalizeLookbackMonths(raw) {
+  var n = Math.round(Number(raw));
+  if (!isFinite(n) || n < 1) return 6;
+  return Math.min(24, n);
+}
+
 function spIsExcludedHistoryStatus(statusCode) {
   var st = String(statusCode || "").toUpperCase().trim();
   return st === "UNPAID" || st === "CANCELLED" || st === "IN_CANCEL";
@@ -7571,7 +7577,7 @@ function spExtractOrderEscrowSummary(order, escrowRaw) {
 function spScanShopeeOrderDetailsBackwards(accessToken, opts, onBatchCallback) {
   var o = opts || {};
   var nowSec = Math.floor(Date.now() / 1000);
-  var maxLookbackDays = Math.min(365, Math.max(15, Number(o.maxLookbackDays) || 180));
+  var maxLookbackDays = Math.min(730, Math.max(15, Number(o.maxLookbackDays) || 180));
   var earliestSec = nowSec - maxLookbackDays * 24 * 60 * 60;
   var windowSpanSec = 15 * 24 * 60 * 60 - 60;
   var windowStepSec = 14 * 24 * 60 * 60;
@@ -7825,10 +7831,31 @@ function fetchShopeeProductOrderHistory(payload) {
   var multiMatched = [];
   var seenMatchedSn = {};
 
+  var lookbackMonths = null;
+  if (input.lookbackMonths !== undefined && input.lookbackMonths !== null && input.lookbackMonths !== "") {
+    lookbackMonths = spNormalizeLookbackMonths(input.lookbackMonths);
+  } else if (input.maxLookbackDays) {
+    lookbackMonths = spNormalizeLookbackMonths(Math.round(Number(input.maxLookbackDays) / 30));
+  } else {
+    try {
+      var fbFeeCfg = getFirebaseServiceConfig();
+      if (fbFeeCfg.configured) {
+        var feeSettingsDoc = fsGetDoc("app_settings/shopee_price_fees") || {};
+        lookbackMonths = spNormalizeLookbackMonths(feeSettingsDoc.historyLookbackMonths);
+      }
+    } catch (cfgErr) {
+      // gunakan default 6 bulan
+    }
+    if (!lookbackMonths) lookbackMonths = 6;
+  }
+  var maxLookbackDays = input.maxLookbackDays
+    ? Math.min(730, Math.max(15, Number(input.maxLookbackDays)))
+    : lookbackMonths * 30;
+
   var scanInfo = spScanShopeeOrderDetailsBackwards(
     accessToken,
     {
-      maxLookbackDays: input.maxLookbackDays || 180,
+      maxLookbackDays: maxLookbackDays,
       maxRuntimeMs: 210000,
     },
     function (batch) {
@@ -7936,6 +7963,7 @@ function fetchShopeeProductOrderHistory(payload) {
             orders: ordersOut,
             avgStats: avgStats,
             sampleLimit: sampleLimit,
+            lookbackMonths: lookbackMonths,
             truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
             windowsScanned: Number(scanInfo.windowsScanned) || 0,
             savedAt: new Date().toISOString(),
@@ -7952,6 +7980,7 @@ function fetchShopeeProductOrderHistory(payload) {
     orders: ordersOut,
     avgStats: avgStats,
     sampleLimit: sampleLimit,
+    lookbackMonths: lookbackMonths,
     windowsScanned: Number(scanInfo.windowsScanned) || 0,
     truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
     cachePreserved: cachePreserved,
@@ -8000,6 +8029,16 @@ function syncShopeeProductAverageFees(options) {
         ? opts.sampleLimit
         : settingsDoc.historySampleLimit,
     );
+    var lookbackMonths = spNormalizeLookbackMonths(
+      opts.lookbackMonths !== undefined && opts.lookbackMonths !== null && opts.lookbackMonths !== ""
+        ? opts.lookbackMonths
+        : opts.maxLookbackDays
+          ? Math.round(Number(opts.maxLookbackDays) / 30)
+          : settingsDoc.historyLookbackMonths,
+    );
+    var maxLookbackDays = opts.maxLookbackDays
+      ? Math.min(730, Math.max(15, Number(opts.maxLookbackDays)))
+      : lookbackMonths * 30;
 
     var produkList = fsListCollection("master_produk");
     var byItemId = {};
@@ -8062,7 +8101,7 @@ function syncShopeeProductAverageFees(options) {
     var scanInfo = spScanShopeeOrderDetailsBackwards(
       accessToken,
       {
-        maxLookbackDays: opts.maxLookbackDays || 180,
+        maxLookbackDays: maxLookbackDays,
         maxRuntimeMs: 210000,
       },
       function (batch) {
@@ -8168,6 +8207,8 @@ function syncShopeeProductAverageFees(options) {
     var escrowMap = escrowResult.escrowMap || {};
 
     var byProdukId = {};
+    var historyByProdukId = {};
+    var totalPreloadedOrders = 0;
     var totalProductsAnalyzed = 0;
     var historySavedIso = new Date().toISOString();
     for (var r = 0; r < linkedProductIds.length; r++) {
@@ -8180,20 +8221,37 @@ function syncShopeeProductAverageFees(options) {
       if (st.sampleCount > 0) {
         byProdukId[rPid] = st;
         totalProductsAnalyzed += 1;
-        // Simpan cache riwayat pesanan (1 dokumen per produk) agar buka modal instan tanpa loading API
-        try {
-          var histOrders = spBuildHistoryOrdersOut(selectedByProd[rPid], escrowMap);
-          fsSetDoc("shopee_product_history/" + rPid, {
-            produkId: rPid,
-            orders: histOrders,
-            avgStats: st,
-            sampleLimit: sampleLimit,
-            savedAt: historySavedIso,
-            updatedAt: fsTimestamp(),
-          });
-        } catch (histSaveErr) {
-          // Jangan hentikan sync rata-rata global bila 1 produk gagal simpan cache
-        }
+      }
+      // Simpan cache riwayat pesanan untuk SEMUA produk (termasuk 0 pesanan) agar buka modal instan tanpa loading API
+      var histOrders = spBuildHistoryOrdersOut(selectedByProd[rPid], escrowMap);
+      var histPayload = {
+        produkId: rPid,
+        orders: histOrders,
+        avgStats: st,
+        sampleLimit: sampleLimit,
+        lookbackMonths: lookbackMonths,
+        truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
+        windowsScanned: Number(scanInfo.windowsScanned) || 0,
+        savedAt: historySavedIso,
+      };
+      if (totalPreloadedOrders + histOrders.length <= 2500) {
+        historyByProdukId[rPid] = histPayload;
+        totalPreloadedOrders += histOrders.length;
+      }
+      try {
+        fsSetDoc("shopee_product_history/" + rPid, {
+          produkId: rPid,
+          orders: histOrders,
+          avgStats: st,
+          sampleLimit: sampleLimit,
+          lookbackMonths: lookbackMonths,
+          truncatedByBudget: Boolean(scanInfo.truncatedByBudget),
+          windowsScanned: Number(scanInfo.windowsScanned) || 0,
+          savedAt: historySavedIso,
+          updatedAt: fsTimestamp(),
+        });
+      } catch (histSaveErr) {
+        // Jangan hentikan sync rata-rata global bila 1 produk gagal simpan cache
       }
     }
 
@@ -8217,7 +8275,9 @@ function syncShopeeProductAverageFees(options) {
       totalProductsAnalyzed +
       " dari " +
       linkedProductIds.length +
-      " produk dianalisis (sampel maks. " +
+      " produk dianalisis (" +
+      lookbackMonths +
+      " bln terakhir, sampel maks. " +
       sampleLimit +
       " psn, rata-rata global " +
       globalAvgFeePercent +
@@ -8227,6 +8287,7 @@ function syncShopeeProductAverageFees(options) {
       byProdukId: byProdukId,
       globalAvgFeePercent: globalAvgFeePercent,
       sampleLimit: sampleLimit,
+      lookbackMonths: lookbackMonths,
       totalProductsAnalyzed: totalProductsAnalyzed,
       totalLinkedProducts: linkedProductIds.length,
       totalOrdersScanned: scanInfo.totalDetailsFetched,
@@ -8240,8 +8301,10 @@ function syncShopeeProductAverageFees(options) {
 
     return {
       byProdukId: byProdukId,
+      historyByProdukId: historyByProdukId,
       globalAvgFeePercent: globalAvgFeePercent,
       sampleLimit: sampleLimit,
+      lookbackMonths: lookbackMonths,
       totalProductsAnalyzed: totalProductsAnalyzed,
       totalLinkedProducts: linkedProductIds.length,
       totalOrdersScanned: scanInfo.totalDetailsFetched,
@@ -8301,6 +8364,7 @@ function handleShopeeRunAverageFeeSyncAction(payload) {
   var result = syncShopeeProductAverageFees({
     source: "manual_web",
     sampleLimit: payload && payload.sampleLimit,
+    lookbackMonths: payload && payload.lookbackMonths,
     maxLookbackDays: payload && payload.maxLookbackDays,
   });
   return jsonResponse({

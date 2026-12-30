@@ -362,6 +362,9 @@
         :shopee-config="shopeeConfig"
         :price-fees-config="shopeePriceFees"
         :product-avg-fees="shopeeProductAvgFees"
+        :preloaded-product-history="shopeeProductHistoryPreload"
+        :avg-fee-sync-running="avgFeeSyncRunning"
+        :avg-fees-sync-version="avgFeesSyncVersion"
         :orders-list="shopeeOrdersForProfit"
         :loading-orders="loadingShopeeProfit"
         :loading="loadingProduk"
@@ -369,7 +372,8 @@
         @prices-updated="onProdukImportedFromSettings"
         @produk-synced="onProdukImportedFromSettings"
         @save-price-fees="shopeePriceFees = $event"
-        @avg-fees-updated="shopeeProductAvgFees = $event"
+        @avg-fees-updated="onAvgFeesUpdatedFromSettings"
+        @run-avg-fee-sync="runShopeeAverageFeesBackground"
         @request-orders="loadShopeeOrdersForProfit"
         @go-settings="navigatePage('pengaturan')"
         @edit-produk="openEditProdukPage"
@@ -421,7 +425,7 @@
         @shopee-config-updated="onShopeeConfigUpdated"
         @sync-shopee="runShopeeSync({ source: 'manual_settings', allTime: true, fullSync: true })"
         @produk-imported="onProdukImportedFromSettings"
-        @avg-fees-updated="shopeeProductAvgFees = $event"
+        @avg-fees-updated="onAvgFeesUpdatedFromSettings"
         @pesanan-cleared="onAllPesananCleared"
         @produk-cleared="onAllProdukCleared"
       ></pengaturan-view>
@@ -458,8 +462,8 @@
 
 <sablon-save-toast-stack
   v-if="user && user.role !== 'helper'"
-  :jobs="sablonSaveJobs"
-  @dismiss="dismissSablonSaveJob"
+  :jobs="allBackgroundToastJobs"
+  @dismiss="dismissBackgroundToastJob"
 ></sablon-save-toast-stack>
 </template>
 
@@ -654,6 +658,7 @@ export default {
       shopeeOrdersForProfit: [],
       shopeePriceFees: ZcpSettingsService.DEFAULT_SHOPEE_PRICE_FEES,
       shopeeProductAvgFees: null,
+      shopeeProductHistoryPreload: {},
       loadingShopeeProfit: false,
       syncingShopee: false,
       shopeeAutoSyncTimer: null,
@@ -817,6 +822,9 @@ export default {
       sablonFormState: ZcpSablonQueueService.formState,
       sablonAiQueue: ZcpSablonQueueService.aiQueue,
       sablonSaveJobs: ZcpSablonQueueService.saveJobs,
+      backgroundToastJobs: [],
+      avgFeeSyncRunning: false,
+      avgFeesSyncVersion: 0,
       produkFormState: {
         mode: 'create',
         produk: null
@@ -824,6 +832,11 @@ export default {
     };
   },
   computed: {
+    allBackgroundToastJobs: function () {
+      var sablonJobs = Array.isArray(this.sablonSaveJobs) ? this.sablonSaveJobs : [];
+      var extraJobs = Array.isArray(this.backgroundToastJobs) ? this.backgroundToastJobs : [];
+      return sablonJobs.concat(extraJobs);
+    },
     driveReady: function () {
       var c = this.driveConfig || {};
       return Boolean((c.clientId && c.clientSecret && c.refreshToken) || c.accessToken);
@@ -1142,6 +1155,148 @@ export default {
     dismissSablonSaveJob: function (jobId) {
       if (ZcpSablonQueueService) {
         ZcpSablonQueueService.dismissSaveJob(jobId);
+      }
+    },
+    dismissBackgroundToastJob: function (jobId) {
+      var idx = (this.backgroundToastJobs || []).findIndex(function (j) {
+        return j && j.id === jobId;
+      });
+      if (idx !== -1) {
+        this.backgroundToastJobs = this.backgroundToastJobs.filter(function (j) {
+          return j && j.id !== jobId;
+        });
+        return;
+      }
+      this.dismissSablonSaveJob(jobId);
+    },
+    updateBackgroundToastJob: function (jobId, patch) {
+      this.backgroundToastJobs = (this.backgroundToastJobs || []).map(function (j) {
+        if (!j || j.id !== jobId) return j;
+        return Object.assign({}, j, patch || {});
+      });
+    },
+    onAvgFeesUpdatedFromSettings: function (res) {
+      if (!res || typeof res !== 'object') return;
+      if (res.historyByProdukId && typeof res.historyByProdukId === 'object') {
+        this.shopeeProductHistoryPreload = Object.assign(
+          {},
+          this.shopeeProductHistoryPreload || {},
+          res.historyByProdukId
+        );
+      }
+      var summaryCopy = Object.assign({}, res);
+      delete summaryCopy.historyByProdukId;
+      this.shopeeProductAvgFees = summaryCopy;
+      this.avgFeesSyncVersion += 1;
+    },
+    runShopeeAverageFeesBackground: async function (opts) {
+      var options = opts && typeof opts === 'object' ? opts : {};
+      var effectiveGasUrl = String(
+        this.gasUrl || (this.shopeeConfig && this.shopeeConfig.gasUrl) || ''
+      ).trim();
+      if (!effectiveGasUrl) {
+        this.addToast({
+          type: 'error',
+          message: 'URL Google Apps Script (GAS_URL) belum diisi di Pengaturan > Umum & Tampilan.'
+        });
+        return;
+      }
+      if (this.avgFeeSyncRunning) {
+        this.addToast({
+          type: 'info',
+          message: 'Perhitungan average potongan sedang berjalan di latar belakang.'
+        });
+        return;
+      }
+
+      var feesCfg = ZcpSettingsService.normalizeShopeePriceFees(this.shopeePriceFees);
+      var sampleLimit = Number(options.sampleLimit) || Number(feesCfg.historySampleLimit) || 30;
+      var lookbackMonths = Math.min(
+        24,
+        Math.max(1, Math.round(Number(options.lookbackMonths) || Number(feesCfg.historyLookbackMonths) || 6))
+      );
+
+      var jobId = 'avg_fee_' + Date.now();
+      var startedAtMs = Date.now();
+      this.avgFeeSyncRunning = true;
+      this.backgroundToastJobs = (this.backgroundToastJobs || []).concat([
+        {
+          id: jobId,
+          title: 'Hitung Average Potongan (' + lookbackMonths + ' bln)',
+          status: 'running',
+          percent: 12,
+          stageText:
+            'Mengambil pesanan ' +
+            lookbackMonths +
+            ' bulan terakhir (maks. ' +
+            sampleLimit +
+            ' psn/produk) dari Shopee...'
+        }
+      ]);
+
+      var self = this;
+      var timerId = setInterval(function () {
+        var elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1000));
+        var nextPct = Math.min(92, 12 + Math.round((elapsedSec / 65) * 80));
+        self.updateBackgroundToastJob(jobId, {
+          percent: nextPct,
+          stageText:
+            'Memindai pesanan ' +
+            lookbackMonths +
+            ' bulan terakhir untuk semua produk... (' +
+            elapsedSec +
+            ' dtk)'
+        });
+      }, 1500);
+
+      try {
+        var res = await ZcpShopeeGatewayService.runAverageFeeSync(
+          {
+            sampleLimit: sampleLimit,
+            lookbackMonths: lookbackMonths,
+            maxLookbackDays: lookbackMonths * 30
+          },
+          {
+            gasUrl: effectiveGasUrl,
+            apiSecret: (this.shopeeConfig && this.shopeeConfig.apiSecret) || ''
+          }
+        );
+        clearInterval(timerId);
+        timerId = null;
+
+        if (res && !res.skipped) {
+          this.onAvgFeesUpdatedFromSettings(res);
+          var doneText =
+            res.lastRunSummary ||
+            'Average potongan seluruh produk (' + lookbackMonths + ' bln) berhasil diperbarui.';
+          this.updateBackgroundToastJob(jobId, {
+            status: 'done',
+            percent: 100,
+            stageText: doneText
+          });
+          this.addToast({ type: 'success', message: doneText });
+        } else {
+          this.updateBackgroundToastJob(jobId, {
+            status: 'done',
+            percent: 100,
+            stageText:
+              (res && res.lastRunSummary) ||
+              'Proses perhitungan rata-rata sedang berjalan di server.'
+          });
+        }
+      } catch (err) {
+        if (timerId) clearInterval(timerId);
+        var errMsg =
+          (err && err.message) || 'Gagal menghitung average potongan dari API Shopee.';
+        this.updateBackgroundToastJob(jobId, {
+          status: 'error',
+          percent: 100,
+          stageText: errMsg
+        });
+        this.addToast({ type: 'error', message: errMsg });
+      } finally {
+        if (timerId) clearInterval(timerId);
+        this.avgFeeSyncRunning = false;
       }
     },
     runSablonAiSingle: function (draftLocalId) {
