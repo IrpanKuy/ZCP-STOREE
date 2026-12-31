@@ -337,11 +337,39 @@
           </button>
         </div>
 
+        <div v-if="syncingStorefront || storefrontSyncText" class="catalog-export-banner" role="status" style="margin: 0 0 14px 0; border-radius: var(--radius-sm);">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span v-if="syncingStorefront" class="spinner spinner-sm" style="border-color: var(--border-strong); border-top-color: var(--accent-success);"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 18px; color: var(--accent-success);">storefront</span>
+            <span style="font-size: 13px; font-weight: 600;">{{ storefrontSyncText }}</span>
+          </div>
+          <button
+            v-if="!syncingStorefront"
+            type="button"
+            class="btn btn-ghost btn-icon"
+            style="min-height: 28px; width: 28px;"
+            aria-label="Tutup status sinkronisasi toko"
+            @click="storefrontSyncText = ''"
+          >
+            <span class="material-symbols-rounded" style="font-size: 16px;">close</span>
+          </button>
+        </div>
+
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
           <span class="form-hint">
-            HPP &amp; sisi sablon yang sudah diatur di Master Data tetap dipertahankan saat sinkronisasi produk.
+            HPP &amp; sisi sablon di Master Data tetap dipertahankan. Klik <strong>Sinkronkan Toko Online</strong> agar produk tampil untuk pengunjung tanpa login (HPP otomatis disembunyikan).
           </span>
           <div class="action-group" style="flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              :disabled="syncingStorefront || exportingCatalog"
+              @click="syncCatalogToStorefront"
+            >
+              <span v-if="syncingStorefront" class="spinner spinner-sm"></span>
+              <span v-else class="material-symbols-rounded" style="font-size: 18px;">storefront</span>
+              <span>{{ syncingStorefront ? 'Menyinkronkan...' : 'Sinkronkan Toko Online' }}</span>
+            </button>
             <button
               type="button"
               class="btn btn-secondary"
@@ -1584,6 +1612,8 @@ export default {
       shopeeStatusBox: null,
       exportingCatalog: false,
       exportProgressText: '',
+      syncingStorefront: false,
+      storefrontSyncText: '',
       syncingShopeePrices: false,
       priceSyncProgressText: '',
       priceSyncError: '',
@@ -2005,6 +2035,7 @@ export default {
           type: 'success',
           message: summary
         });
+        await this.syncCatalogToStorefront({ silentStart: true });
       } catch (err) {
         this.exportProgressText = '';
         this.$emit('notify', {
@@ -2013,6 +2044,38 @@ export default {
         });
       } finally {
         this.exportingCatalog = false;
+      }
+    },
+    syncCatalogToStorefront: async function (opts) {
+      if (this.syncingStorefront) return;
+      var silentStart = Boolean(opts && opts.silentStart);
+      this.syncingStorefront = true;
+      this.storefrontSyncText = 'Menyinkronkan katalog publik toko online (tanpa HPP)...';
+      try {
+        var res = await ZcpMasterService.syncAllToStorefront();
+        var msg =
+          'Katalog toko online disinkronkan: ' +
+          res.produkCount +
+          ' produk & ' +
+          res.kategoriCount +
+          ' kategori (tanpa HPP).';
+        this.storefrontSyncText = msg;
+        this.$emit('notify', {
+          type: 'success',
+          message: msg
+        });
+      } catch (err) {
+        this.storefrontSyncText = '';
+        if (!silentStart) {
+          this.$emit('notify', {
+            type: 'error',
+            message:
+              'Gagal sinkronisasi katalog toko online: ' +
+              ((err && err.message) || 'Periksa firestore.rules storefront_products.')
+          });
+        }
+      } finally {
+        this.syncingStorefront = false;
       }
     },
     syncShopeePricesToFirestore: async function () {
