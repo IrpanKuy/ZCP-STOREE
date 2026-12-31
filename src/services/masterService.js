@@ -10,6 +10,8 @@ import {
 } from './shopeeMatchingUtils.js';
 
 var PRODUK_COLLECTION = 'master_produk';
+var STOREFRONT_PRODUK_COLLECTION = 'storefront_products';
+var STOREFRONT_KATEGORI_COLLECTION = 'storefront_categories';
 var EXPEDISI_COLLECTION = 'master_expedisi';
 var ASAL_PESANAN_COLLECTION = 'master_asal_pesanan';
 var KATEGORI_PRODUK_COLLECTION = 'master_kategori_produk';
@@ -551,8 +553,151 @@ function formatDate(timestamp) {
     year: 'numeric'
   });
 }
+function buildStorefrontProductPayload(prod) {
+  var src = prod && typeof prod === 'object' ? prod : {};
+  var rawVariantGroups = Array.isArray(src.variantGroups) ? src.variantGroups : [];
+  var variantGroups = rawVariantGroups
+    .map(function (g, idx) {
+      if (!g || typeof g !== 'object') return null;
+      var opts = Array.isArray(g.options)
+        ? g.options
+            .map(function (o) {
+              if (!o || typeof o !== 'object') return null;
+              var label = String(o.label || '').trim();
+              if (!label) return null;
+              return {
+                label: label,
+                imageUrl: normalizeImageUrl(o.imageUrl),
+                sisiList: Boolean(g.denganSisi) ? normalizeSisiList(o.sisiList) : []
+              };
+            })
+            .filter(Boolean)
+        : [];
+      var name = String(g.name || '').trim();
+      if (!name || !opts.length) return null;
+      return {
+        id: String(g.id || '').trim() || 'vg_' + (idx + 1),
+        name: name,
+        denganSisi: Boolean(g.denganSisi),
+        options: opts
+      };
+    })
+    .filter(Boolean);
+
+  var rawTemplates = Array.isArray(src.templateSisi) ? src.templateSisi : [];
+  var templateSisi = rawTemplates
+    .map(function (t, idx) {
+      if (!t || typeof t !== 'object') return null;
+      var namaTemplate = String(t.namaTemplate || '').trim();
+      if (!namaTemplate) return null;
+      return {
+        id: String(t.id || '').trim() || 'tpl_' + (idx + 1),
+        namaTemplate: namaTemplate,
+        denganSisi: Boolean(t.denganSisi),
+        sisiList: Boolean(t.denganSisi) ? normalizeSisiList(t.sisiList) : [],
+        imageUrl: normalizeImageUrl(t.imageUrl),
+        variantAttributes: normalizeVariantAttributes(t.variantAttributes),
+        tierValues: normalizeTierValues(t.tierValues),
+        modelSku: String(t.modelSku || '').trim(),
+        price: normalizeNonNegativeNumber(t.price, false),
+        promoPrice: normalizeNonNegativeNumber(t.promoPrice, false),
+        stock: normalizeNonNegativeNumber(t.stock, false)
+      };
+    })
+    .filter(Boolean);
+
+  var images = normalizeImagesArray(src.images, src.imageUrl);
+  var imageUrl = images[0] || '';
+
+  return {
+    namaProduk: String(src.namaProduk || '').trim(),
+    kategoriId: String(src.kategoriId || '').trim(),
+    namaKategori: String(src.namaKategori || '').trim(),
+    imageUrl: imageUrl,
+    images: images,
+    denganSisi: Boolean(src.denganSisi),
+    variantGroups: variantGroups,
+    hargaDefault: normalizeNonNegativeNumber(src.hargaDefault, false),
+    promoPrice: normalizeNonNegativeNumber(src.promoPrice, false),
+    templateSisi: templateSisi,
+    namaSisi: Boolean(src.denganSisi) ? normalizeSisiList(src.namaSisi) : [],
+    updatedAt: ZcpFirebase.serverTimestamp()
+  };
+}
+
+async function safeSyncProductToStorefront(id, rawData) {
+  try {
+    if (!id) return;
+    var db = ZcpFirebase && ZcpFirebase.getDb();
+    if (!db) return;
+    var pubPayload = buildStorefrontProductPayload(rawData);
+    await db.collection(STOREFRONT_PRODUK_COLLECTION).doc(String(id)).set(pubPayload, { merge: true });
+  } catch (err) {
+    // Best-effort agar CRUD admin tidak gagal bila rules storefront belum di-deploy
+    console.warn('[Storefront] Gagal auto-sync produk ke storefront_products:', err && err.message ? err.message : err);
+  }
+}
+
+async function safeDeleteStorefrontProduct(id) {
+  try {
+    if (!id) return;
+    var db = ZcpFirebase && ZcpFirebase.getDb();
+    if (!db) return;
+    await db.collection(STOREFRONT_PRODUK_COLLECTION).doc(String(id)).delete();
+  } catch (err) {
+    console.warn('[Storefront] Gagal hapus produk dari storefront_products:', err && err.message ? err.message : err);
+  }
+}
+
 export const ZcpMasterService = {
   formatDate: formatDate,
+  buildStorefrontProductPayload: buildStorefrontProductPayload,
+  syncProductToStorefront: safeSyncProductToStorefront,
+  deleteStorefrontProduct: safeDeleteStorefrontProduct,
+  syncAllToStorefront: async function () {
+    var db = getDbOrThrow();
+    var prodSnap = await db.collection(PRODUK_COLLECTION).get();
+    var katSnap = await db.collection(KATEGORI_PRODUK_COLLECTION).get();
+
+    var ops = [];
+    prodSnap.docs.forEach(function (doc) {
+      var mapped = mapProdukDoc(doc);
+      ops.push({
+        ref: db.collection(STOREFRONT_PRODUK_COLLECTION).doc(doc.id),
+        data: buildStorefrontProductPayload(mapped)
+      });
+    });
+
+    var katCount = 0;
+    katSnap.docs.forEach(function (doc) {
+      var data = doc.data() || {};
+      var namaKategori = String(data.namaKategori || '').trim();
+      if (!namaKategori) return;
+      katCount++;
+      ops.push({
+        ref: db.collection(STOREFRONT_KATEGORI_COLLECTION).doc(doc.id),
+        data: {
+          namaKategori: namaKategori,
+          updatedAt: ZcpFirebase.serverTimestamp()
+        }
+      });
+    });
+
+    var BATCH_LIMIT = 400;
+    for (var i = 0; i < ops.length; i += BATCH_LIMIT) {
+      var batch = db.batch();
+      var chunk = ops.slice(i, i + BATCH_LIMIT);
+      for (var j = 0; j < chunk.length; j++) {
+        batch.set(chunk[j].ref, chunk[j].data);
+      }
+      await batch.commit();
+    }
+
+    return {
+      produkCount: prodSnap.docs.length,
+      kategoriCount: katCount
+    };
+  },
   normalizeSisiList: normalizeSisiList,
   normalizeImagesArray: normalizeImagesArray,
   normalizeTemplateSisiList: normalizeTemplateSisiList,
@@ -761,6 +906,10 @@ export const ZcpMasterService = {
       updatedAt: ZcpFirebase.serverTimestamp()
     });
 
+    if (res && res.id) {
+      await safeSyncProductToStorefront(res.id, clean);
+    }
+
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({
         action: 'CREATE',
@@ -806,6 +955,8 @@ export const ZcpMasterService = {
       namaSisi: clean.namaSisi,
       updatedAt: ZcpFirebase.serverTimestamp()
     });
+
+    await safeSyncProductToStorefront(id, clean);
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({
@@ -863,6 +1014,15 @@ export const ZcpMasterService = {
 
     await db.collection(PRODUK_COLLECTION).doc(id).update(updateFields);
 
+    try {
+      var updatedDoc = await db.collection(PRODUK_COLLECTION).doc(id).get();
+      if (updatedDoc && updatedDoc.exists) {
+        await safeSyncProductToStorefront(id, mapProdukDoc(updatedDoc));
+      }
+    } catch (syncErr) {
+      console.warn('[Storefront] Gagal sync harga produk:', syncErr && syncErr.message ? syncErr.message : syncErr);
+    }
+
     if (ZcpActivityLogService && !src.skipLog) {
       await ZcpActivityLogService.logActivity({
         action: 'UPDATE',
@@ -879,6 +1039,7 @@ export const ZcpMasterService = {
       throw new Error('ID produk tidak valid.');
     }
     await db.collection(PRODUK_COLLECTION).doc(id).delete();
+    await safeDeleteStorefrontProduct(id);
 
     if (ZcpActivityLogService) {
       await ZcpActivityLogService.logActivity({

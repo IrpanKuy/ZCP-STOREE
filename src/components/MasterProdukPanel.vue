@@ -48,6 +48,18 @@
 
       <button
         type="button"
+        class="btn btn-secondary"
+        :disabled="syncingStorefront"
+        title="Salin data produk publik (tanpa HPP) ke katalog toko online"
+        @click="syncCatalogToStorefront"
+      >
+        <span v-if="syncingStorefront" class="spinner spinner-sm"></span>
+        <span v-else class="material-symbols-rounded" style="font-size: 19px;">storefront</span>
+        <span>{{ syncingStorefront ? 'Menyinkronkan...' : 'Sinkronkan Katalog Toko' }}</span>
+      </button>
+
+      <button
+        type="button"
         class="btn btn-primary"
         @click="$emit('open-create-produk')"
       >
@@ -741,7 +753,8 @@ export default {
       detailModalOpen: false,
       detailProduk: null,
       detailActiveImage: '',
-      brokenImageMap: {}
+      brokenImageMap: {},
+      syncingStorefront: false
     };
   },
   beforeUnmount: function () {
@@ -1034,6 +1047,31 @@ export default {
       this.closeDetailModal();
       if (target) {
         this.$emit('open-edit-produk', target);
+      }
+    },
+    syncCatalogToStorefront: async function () {
+      if (this.syncingStorefront) return;
+      this.syncingStorefront = true;
+      try {
+        var res = await ZcpMasterService.syncAllToStorefront();
+        this.$emit('notify', {
+          type: 'success',
+          message:
+            'Katalog toko online disinkronkan: ' +
+            res.produkCount +
+            ' produk & ' +
+            res.kategoriCount +
+            ' kategori (tanpa HPP).'
+        });
+      } catch (err) {
+        this.$emit('notify', {
+          type: 'error',
+          message:
+            'Gagal sinkronisasi katalog toko: ' +
+            ((err && err.message) || 'Periksa firestore.rules storefront_products.')
+        });
+      } finally {
+        this.syncingStorefront = false;
       }
     },
     confirmDelete: function (item) {

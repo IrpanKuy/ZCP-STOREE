@@ -42,6 +42,21 @@
         <span v-if="item.badge" class="nav-badge" :class="'nav-badge-' + item.tone">{{ item.badge }}</span>
       </button>
 
+      <a
+        href="./shop.html"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="nav-item"
+        style="text-decoration: none; margin-top: 4px;"
+        @click="$emit('close')"
+      >
+        <span class="nav-item-left">
+          <span class="material-symbols-rounded">storefront</span>
+          <span class="nav-item-label">Buka Toko Online</span>
+        </span>
+        <span class="material-symbols-rounded" style="font-size: 16px; opacity: 0.65;">open_in_new</span>
+      </a>
+
       <template v-if="adminNavItems.length">
         <div class="sidebar-section-label" style="margin-top: 12px;">Administrasi</div>
         <button
