@@ -314,6 +314,7 @@ function buildOrderSearchIndexFields(orderData) {
   collectWordsFromText(namaPemesan);
   collectWordsFromText(d.shopeeOrderSn);
   collectWordsFromText(d.shopeeBuyerUsername);
+  collectWordsFromText(d.shopeeTrackingNumber);
   items.forEach(function (it) {
     collectWordsFromText(it.namaProduk);
     collectWordsFromText(it.modelSku);
@@ -948,6 +949,9 @@ function mapPesananDoc(doc) {
     shopeeBuyerUserId: Number(data.shopeeBuyerUserId) || 0,
     shopeeConversationId: String(data.shopeeConversationId || '').trim(),
     shopeePackageNumber: String(data.shopeePackageNumber || '').trim(),
+    shopeeTrackingNumber: String(data.shopeeTrackingNumber || '').trim(),
+    shopeeResiPrintCount: Math.max(0, Number(data.shopeeResiPrintCount) || 0),
+    shopeeResiLastPrintedAt: data.shopeeResiLastPrintedAt || null,
     shopeePaymentMethod: String(data.shopeePaymentMethod || '').trim(),
     shopeeFinancial: data.shopeeFinancial || null,
     profitSummary: data.profitSummary || null,
@@ -1075,7 +1079,8 @@ function buildOrderSearchHaystack(order) {
     order.namaProduk,
     order.namaKategori,
     order.namaTemplateSisi,
-    order.shopeePackageNumber
+    order.shopeePackageNumber,
+    order.shopeeTrackingNumber
   ];
   var items = getOrderProdukItems(order);
   items.forEach(function (it) {
@@ -2332,6 +2337,47 @@ export const ZcpPesananService = {
       updatedAt: ZcpFirebase.serverTimestamp()
     });
     await db.collection(PESANAN_COLLECTION).doc(id).update(payload);
+  },
+
+  markOrdersResiPrinted: async function (succeededOrders) {
+    var db = getDbOrThrow();
+    var list = (Array.isArray(succeededOrders) ? succeededOrders : []).filter(function (o) {
+      return o && o.id;
+    });
+    if (!list.length) return { updatedCount: 0 };
+
+    var inc =
+      firebase &&
+      firebase.firestore &&
+      firebase.firestore.FieldValue &&
+      typeof firebase.firestore.FieldValue.increment === 'function'
+        ? firebase.firestore.FieldValue.increment(1)
+        : 1;
+
+    var updatedCount = 0;
+    for (var start = 0; start < list.length; start += 400) {
+      var chunk = list.slice(start, start + 400);
+      var batch = db.batch();
+      for (var i = 0; i < chunk.length; i++) {
+        var item = chunk[i];
+        var ref = db.collection(PESANAN_COLLECTION).doc(item.id);
+        var patch = {
+          shopeeResiPrintCount: inc,
+          shopeeResiLastPrintedAt: ZcpFirebase.serverTimestamp(),
+          updatedAt: ZcpFirebase.serverTimestamp()
+        };
+        if (item.trackingNumber) {
+          patch.shopeeTrackingNumber = String(item.trackingNumber).trim();
+        }
+        if (item.packageNumber) {
+          patch.shopeePackageNumber = String(item.packageNumber).trim();
+        }
+        batch.update(ref, patch);
+        updatedCount += 1;
+      }
+      await batch.commit();
+    }
+    return { updatedCount: updatedCount };
   },
 
   computeDeadlineAfterDaysYmd: function (docOrOrder, fallbackSec, days) {

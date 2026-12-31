@@ -12143,3 +12143,284 @@ textarea {
     align-items: flex-start;
   }
 }
+
+/* =========================================================
+   Fitur Select Pesanan & Cetak Resi Shopee Massal (Tab Telah Diproses)
+   ========================================================= */
+.shopee-resi-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface-2);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.shopee-resi-bulk-bar.has-selection {
+  position: sticky;
+  top: 10px;
+  z-index: 20;
+  border-color: var(--shopee-accent-border);
+  background: var(--bg-surface);
+  box-shadow: 0 6px 20px rgba(238, 77, 45, 0.14);
+}
+
+.shopee-resi-bulk-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.shopee-resi-bulk-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shopee-resi-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.shopee-resi-checkbox-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 2px;
+  cursor: pointer;
+}
+
+.shopee-resi-count-badge {
+  background: var(--shopee-accent-soft);
+  color: var(--shopee-accent);
+  border: 1px solid var(--shopee-accent-border);
+}
+
+.shopee-resi-carrier-summary {
+  font-size: 12px;
+}
+
+.shopee-resi-doctype-select {
+  min-width: 190px;
+  height: 34px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 12.5px;
+}
+
+.btn-shopee-resi {
+  background: var(--shopee-accent);
+  color: #fff;
+  border: 1px solid var(--shopee-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.btn-shopee-resi:hover:not(:disabled) {
+  background: var(--shopee-accent-hover);
+  border-color: var(--shopee-accent-hover);
+}
+
+.btn-shopee-resi:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.resi-printed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--shopee-accent-soft);
+  color: var(--shopee-accent);
+  border: 1px solid var(--shopee-accent-border);
+}
+
+.shopee-tracking-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.shopee-tracking-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Modal Resi Shopee PDF */
+.shopee-resi-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+}
+
+.shopee-resi-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  max-height: 68vh;
+}
+
+.shopee-resi-progress-wrap {
+  padding: 28px 18px;
+  text-align: center;
+}
+
+.shopee-resi-progress-label {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.shopee-resi-progress-track {
+  width: 100%;
+  max-width: 460px;
+  height: 10px;
+  margin: 14px auto 0;
+  border-radius: 999px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-color);
+  overflow: hidden;
+}
+
+.shopee-resi-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--shopee-accent);
+  transition: width 0.28s ease;
+}
+
+.shopee-resi-summary-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+}
+
+.shopee-resi-summary-banner.is-success {
+  background: rgba(22, 163, 74, 0.08);
+  border-color: rgba(22, 163, 74, 0.28);
+  color: var(--text-primary);
+}
+
+.shopee-resi-summary-banner.is-success .material-symbols-rounded {
+  color: var(--accent-success);
+}
+
+.shopee-resi-summary-banner.is-error {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.28);
+  color: var(--text-primary);
+}
+
+.shopee-resi-summary-banner.is-error .material-symbols-rounded {
+  color: var(--accent-danger);
+}
+
+.shopee-resi-failed-box {
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.shopee-resi-failed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.shopee-resi-failed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.shopee-resi-failed-item {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  font-size: 12.5px;
+}
+
+.shopee-resi-failed-reason {
+  color: var(--accent-danger);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.shopee-resi-preview-wrap {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface-2);
+}
+
+.shopee-resi-iframe {
+  width: 100%;
+  height: 440px;
+  border: none;
+  display: block;
+  background: #fff;
+}
+
+@media (max-width: 768px) {
+  .shopee-resi-bulk-bar {
+    margin: 12px 12px 0;
+    padding: 10px 12px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .shopee-resi-bulk-right {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .shopee-resi-doctype-select {
+    width: 100%;
+  }
+
+  .shopee-resi-iframe {
+    height: 360px;
+  }
+}

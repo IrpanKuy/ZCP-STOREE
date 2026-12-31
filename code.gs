@@ -240,6 +240,10 @@ function doPost(e) {
       return handleShopeeGenericRequestAction(payload);
     }
 
+    if (action === "shopeeGenerateResiBatch") {
+      return handleShopeeGenerateResiBatchAction(payload);
+    }
+
     if (action === "shopeeFetchBuyerChat") {
       return handleShopeeFetchBuyerChatAction(payload);
     }
@@ -817,6 +821,181 @@ function shopeeRequestRaw(path, options) {
   }
 
   return parsed;
+}
+
+/**
+ * Helper memanggil endpoint Shopee OpenAPI v2 yang mengembalikan binary (PDF / ZIP),
+ * misalnya /api/v2/logistics/download_shipping_document.
+ * Jangan langsung mem-parse sebagai JSON; cek magic bytes %PDF atau PK terlebih dahulu.
+ */
+function shopeeRequestBinary(path, options) {
+  var opts = options || {};
+  var cfg = getShopeeConfig();
+  if (!cfg.partnerId || !cfg.partnerKey) {
+    throw new Error(
+      "SHOPEE_PARTNER_ID dan SHOPEE_PARTNER_KEY wajib diisi di Script Properties.",
+    );
+  }
+
+  var cleanPath = String(path || "").trim();
+  if (cleanPath.charAt(0) !== "/") {
+    cleanPath = "/" + cleanPath;
+  }
+
+  var resolvedAccessToken = opts.accessToken || getValidShopeeAccessToken();
+  if (!cfg.shopId) {
+    throw new Error(
+      "SHOPEE_SHOP_ID belum tersedia. Lakukan otorisasi toko terlebih dahulu.",
+    );
+  }
+
+  var method = String(opts.method || "post").toLowerCase();
+  var maxAttempts = 3;
+  var lastNetworkErr = null;
+  var response = null;
+  var statusCode = 0;
+
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    var timestamp = Math.floor(Date.now() / 1000);
+    var baseString =
+      String(cfg.partnerId) +
+      cleanPath +
+      String(timestamp) +
+      String(resolvedAccessToken) +
+      String(cfg.shopId);
+    var queryParams = {
+      partner_id: cfg.partnerId,
+      timestamp: timestamp,
+      access_token: resolvedAccessToken,
+      shop_id: cfg.shopId,
+      sign: shopeeHmacHex(baseString, cfg.partnerKey),
+    };
+
+    if (opts.query && typeof opts.query === "object") {
+      var extraKeys = Object.keys(opts.query);
+      for (var i = 0; i < extraKeys.length; i++) {
+        var ek = extraKeys[i];
+        queryParams[ek] = opts.query[ek];
+      }
+    }
+
+    var url = cfg.host + cleanPath + "?" + buildQueryString(queryParams);
+    var fetchOptions = {
+      method: method,
+      muteHttpExceptions: true,
+    };
+    if (method !== "get" && opts.body !== undefined) {
+      fetchOptions.contentType = "application/json";
+      fetchOptions.payload = JSON.stringify(opts.body);
+    }
+
+    try {
+      response = UrlFetchApp.fetch(url, fetchOptions);
+      statusCode = response.getResponseCode();
+      if ((statusCode === 429 || statusCode >= 500) && attempt < maxAttempts) {
+        Utilities.sleep(800 * attempt);
+        continue;
+      }
+      lastNetworkErr = null;
+      break;
+    } catch (fetchErr) {
+      lastNetworkErr = fetchErr;
+      if (attempt < maxAttempts) {
+        Utilities.sleep(800 * attempt);
+        continue;
+      }
+    }
+  }
+
+  if (lastNetworkErr || !response) {
+    var errMsg =
+      lastNetworkErr && lastNetworkErr.message
+        ? lastNetworkErr.message
+        : String(lastNetworkErr || "Tidak ada respons");
+    throw new Error(
+      "Gagal terhubung ke server Shopee (" +
+        cfg.host +
+        cleanPath +
+        ") setelah " +
+        maxAttempts +
+        "x percobaan: " +
+        errMsg,
+    );
+  }
+
+  var bytes = response.getContent() || [];
+  var isPdfBytes =
+    bytes.length >= 4 &&
+    (bytes[0] & 0xff) === 0x25 &&
+    (bytes[1] & 0xff) === 0x50 &&
+    (bytes[2] & 0xff) === 0x44 &&
+    (bytes[3] & 0xff) === 0x46;
+  if (isPdfBytes) {
+    return {
+      kind: "pdf",
+      pdfBase64List: [Utilities.base64Encode(bytes)],
+    };
+  }
+
+  var isZipBytes =
+    bytes.length >= 2 &&
+    (bytes[0] & 0xff) === 0x50 &&
+    (bytes[1] & 0xff) === 0x4b;
+  if (isZipBytes) {
+    var zipBlob = Utilities.newBlob(bytes, "application/zip", "shopee_awb.zip");
+    var unzipped = Utilities.unzip(zipBlob) || [];
+    var pdfList = [];
+    for (var u = 0; u < unzipped.length; u++) {
+      var entryBlob = unzipped[u];
+      if (!entryBlob) continue;
+      var entryName = String(entryBlob.getName() || "").toLowerCase();
+      var entryBytes = entryBlob.getBytes() || [];
+      var entryIsPdf =
+        entryName.slice(-4) === ".pdf" ||
+        (entryBytes.length >= 4 &&
+          (entryBytes[0] & 0xff) === 0x25 &&
+          (entryBytes[1] & 0xff) === 0x50 &&
+          (entryBytes[2] & 0xff) === 0x44 &&
+          (entryBytes[3] & 0xff) === 0x46);
+      if (entryIsPdf && entryBytes.length > 0) {
+        pdfList.push(Utilities.base64Encode(entryBytes));
+      }
+    }
+    if (pdfList.length > 0) {
+      return {
+        kind: "zip_pdf",
+        pdfBase64List: pdfList,
+      };
+    }
+    throw new Error("Arsip ZIP resi dari Shopee tidak berisi file PDF.");
+  }
+
+  var rawText = response.getContentText() || "";
+  var parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (parseErr) {
+    parsed = null;
+  }
+  if (parsed && parsed.error) {
+    var shopeeErr = new Error(
+      "Shopee API Error [" + parsed.error + "]: " + (parsed.message || rawText),
+    );
+    shopeeErr.shopeeErrorCode = String(parsed.error);
+    throw shopeeErr;
+  }
+
+  var headers = response.getHeaders() || {};
+  var contentType = String(
+    headers["Content-Type"] || headers["content-type"] || "",
+  );
+  throw new Error(
+    "Respons download resi Shopee bukan PDF valid (HTTP " +
+      statusCode +
+      (contentType ? ", " + contentType : "") +
+      "): " +
+      rawText.slice(0, 260),
+  );
 }
 
 /**
@@ -3006,6 +3185,465 @@ function handleShopeeGenericRequestAction(payload) {
   return jsonResponse({
     success: true,
     data: res,
+  });
+}
+
+/**
+ * Membuat dan mengunduh resi resmi Shopee (Air Waybill PDF) secara batch untuk pesanan Telah Diproses.
+ * Tidak memanggil ship_order; pesanan selain PROCESSED/siap cetak akan dilaporkan di failedOrders.
+ */
+function generateShopeeShippingDocumentBatch(payload) {
+  var rawOrders = payload && Array.isArray(payload.orders) ? payload.orders : [];
+  if (!rawOrders.length) {
+    throw new Error("Daftar pesanan (orders) wajib diisi untuk membuat resi PDF.");
+  }
+
+  var requestedDocType =
+    payload && payload.documentType === "NORMAL_AIR_WAYBILL"
+      ? "NORMAL_AIR_WAYBILL"
+      : "THERMAL_AIR_WAYBILL";
+
+  var uniqueOrders = [];
+  var seenSn = {};
+  for (var i = 0; i < rawOrders.length && uniqueOrders.length < 50; i++) {
+    var it = rawOrders[i] || {};
+    var sn = String(it.orderSn || "").trim();
+    if (!sn || seenSn[sn]) continue;
+    seenSn[sn] = true;
+    uniqueOrders.push({
+      id: String(it.id || "").trim(),
+      orderSn: sn,
+      packageNumber: String(it.packageNumber || "").trim(),
+      expedisi: String(it.expedisi || "").trim(),
+      liveCarrier: String(it.expedisi || "").trim(),
+      trackingNumber: "",
+      resolvedDocType: requestedDocType,
+    });
+  }
+
+  if (!uniqueOrders.length) {
+    throw new Error("Tidak ada No. Pesanan Shopee (orderSn) yang valid.");
+  }
+
+  var accessToken = getValidShopeeAccessToken();
+  var pdfParts = [];
+  var succeededOrders = [];
+  var failedOrders = [];
+
+  function pushFailed(order, reason) {
+    failedOrders.push({
+      id: order.id || "",
+      orderSn: order.orderSn,
+      reason: String(reason || "Gagal membuat resi di Shopee."),
+    });
+  }
+
+  // Tahap A: Ambil detail pesanan aktual dari Shopee (status, package_number, shipping_carrier)
+  var snList = uniqueOrders.map(function (o) {
+    return o.orderSn;
+  });
+  var detailMap = {};
+  var detailRes = shopeeRequestRaw("/api/v2/order/get_order_detail", {
+    method: "get",
+    accessToken: accessToken,
+    query: {
+      order_sn_list: snList.join(","),
+      response_optional_fields: "package_list,shipping_carrier",
+    },
+  });
+  var detailOrders =
+    (detailRes && detailRes.response && detailRes.response.order_list) || [];
+  for (var d = 0; d < detailOrders.length; d++) {
+    var dOrd = detailOrders[d];
+    if (dOrd && dOrd.order_sn) {
+      detailMap[String(dOrd.order_sn).trim()] = dOrd;
+    }
+  }
+
+  var eligible = [];
+  for (var e = 0; e < uniqueOrders.length; e++) {
+    var ord = uniqueOrders[e];
+    var detail = detailMap[ord.orderSn];
+    if (!detail) {
+      pushFailed(ord, "Pesanan tidak ditemukan di Shopee.");
+      continue;
+    }
+    var liveStatus = String(detail.order_status || "").toUpperCase().trim();
+    var livePkg = String(
+      (Array.isArray(detail.package_list) &&
+        detail.package_list[0] &&
+        detail.package_list[0].package_number) ||
+        ord.packageNumber ||
+        "",
+    ).trim();
+    var liveCarrier = String(detail.shipping_carrier || ord.expedisi || "").trim();
+    ord.packageNumber = livePkg;
+    ord.liveCarrier = liveCarrier || ord.expedisi || "Lainnya";
+
+    if (liveStatus === "CANCELLED") {
+      pushFailed(ord, "Pesanan sudah dibatalkan di Shopee.");
+      continue;
+    }
+    if (liveStatus === "IN_CANCEL") {
+      pushFailed(ord, "Pesanan sedang dalam pengajuan pembatalan di Shopee.");
+      continue;
+    }
+    if (liveStatus === "UNPAID") {
+      pushFailed(ord, "Pesanan belum dibayar di Shopee.");
+      continue;
+    }
+    if (liveStatus === "READY_TO_SHIP") {
+      pushFailed(
+        ord,
+        "Pesanan belum diproses di Shopee (masih READY_TO_SHIP). Atur pengiriman di Shopee terlebih dahulu.",
+      );
+      continue;
+    }
+    eligible.push(ord);
+  }
+
+  if (!eligible.length) {
+    return {
+      pdfParts: pdfParts,
+      succeededOrders: succeededOrders,
+      failedOrders: failedOrders,
+    };
+  }
+
+  // Tahap B: Ambil tracking_number untuk tiap pesanan eligible
+  for (var t = 0; t < eligible.length; t++) {
+    var tOrd = eligible[t];
+    try {
+      var trackQuery = { order_sn: tOrd.orderSn };
+      if (tOrd.packageNumber) {
+        trackQuery.package_number = tOrd.packageNumber;
+      }
+      var trackRes = shopeeRequestRaw("/api/v2/logistics/get_tracking_number", {
+        method: "get",
+        accessToken: accessToken,
+        query: trackQuery,
+      });
+      var trNum = String(
+        (trackRes && trackRes.response && trackRes.response.tracking_number) || "",
+      ).trim();
+      if (trNum) {
+        tOrd.trackingNumber = trNum;
+      }
+    } catch (trackErr) {
+      // Lanjutkan ke tahap parameter/create; Shopee akan mengembalikan error spesifik bila tracking wajib
+    }
+  }
+
+  // Tahap C: Cek tipe dokumen yang didukung per order
+  var paramEligible = eligible.slice();
+  var paramMap = {};
+  try {
+    var paramOrderList = eligible.map(function (o) {
+      var entry = { order_sn: o.orderSn };
+      if (o.packageNumber) entry.package_number = o.packageNumber;
+      return entry;
+    });
+    var paramRes = shopeeRequestRaw(
+      "/api/v2/logistics/get_shipping_document_parameter",
+      {
+        method: "post",
+        accessToken: accessToken,
+        body: { order_list: paramOrderList },
+      },
+    );
+    var paramResults =
+      (paramRes && paramRes.response && paramRes.response.result_list) || [];
+    for (var p = 0; p < paramResults.length; p++) {
+      var pItem = paramResults[p];
+      if (pItem && pItem.order_sn) {
+        paramMap[String(pItem.order_sn).trim()] = pItem;
+      }
+    }
+    paramEligible = [];
+    for (var pe = 0; pe < eligible.length; pe++) {
+      var pOrd = eligible[pe];
+      var pInfo = paramMap[pOrd.orderSn];
+      if (pInfo && pInfo.fail_error) {
+        pushFailed(
+          pOrd,
+          pInfo.fail_message ||
+            "Parameter resi tidak tersedia (" + pInfo.fail_error + ").",
+        );
+        continue;
+      }
+      if (pInfo) {
+        var selectable = Array.isArray(pInfo.selectable_shipping_document_type)
+          ? pInfo.selectable_shipping_document_type
+          : [];
+        var suggest = String(pInfo.suggest_shipping_document_type || "").trim();
+        if (selectable.length > 0 && selectable.indexOf(requestedDocType) === -1) {
+          pOrd.resolvedDocType = suggest || selectable[0] || requestedDocType;
+        } else {
+          pOrd.resolvedDocType = requestedDocType;
+        }
+      }
+      paramEligible.push(pOrd);
+    }
+  } catch (paramErr) {
+    // Jika get_shipping_document_parameter gagal massal, lanjutkan memakai requestedDocType
+    paramEligible = eligible.slice();
+  }
+
+  if (!paramEligible.length) {
+    return {
+      pdfParts: pdfParts,
+      succeededOrders: succeededOrders,
+      failedOrders: failedOrders,
+    };
+  }
+
+  // Tahap D: Buat dokumen pengiriman (create_shipping_document)
+  var createList = paramEligible.map(function (o) {
+    var entry = {
+      order_sn: o.orderSn,
+      shipping_document_type: o.resolvedDocType,
+    };
+    if (o.packageNumber) entry.package_number = o.packageNumber;
+    if (o.trackingNumber) entry.tracking_number = o.trackingNumber;
+    return entry;
+  });
+
+  var createResultMap = {};
+  var createRes = shopeeRequestRaw("/api/v2/logistics/create_shipping_document", {
+    method: "post",
+    accessToken: accessToken,
+    body: { order_list: createList },
+  });
+  var createResults =
+    (createRes && createRes.response && createRes.response.result_list) || [];
+  for (var cr = 0; cr < createResults.length; cr++) {
+    var cItem = createResults[cr];
+    if (cItem && cItem.order_sn) {
+      createResultMap[String(cItem.order_sn).trim()] = cItem;
+    }
+  }
+
+  var pollCandidates = [];
+  for (var pc = 0; pc < paramEligible.length; pc++) {
+    var cOrd = paramEligible[pc];
+    var cRes = createResultMap[cOrd.orderSn];
+    if (cRes && cRes.fail_error) {
+      var ferr = String(cRes.fail_error || "").toLowerCase();
+      var fmsg = String(cRes.fail_message || "").toLowerCase();
+      var alreadyExists =
+        ferr.indexOf("exist") !== -1 ||
+        ferr.indexOf("already") !== -1 ||
+        fmsg.indexOf("exist") !== -1 ||
+        fmsg.indexOf("already") !== -1;
+      if (!alreadyExists) {
+        pushFailed(
+          cOrd,
+          cRes.fail_message ||
+            "Gagal membuat dokumen resi (" + cRes.fail_error + ").",
+        );
+        continue;
+      }
+    }
+    pollCandidates.push(cOrd);
+  }
+
+  if (!pollCandidates.length) {
+    return {
+      pdfParts: pdfParts,
+      succeededOrders: succeededOrders,
+      failedOrders: failedOrders,
+    };
+  }
+
+  // Tahap E: Polling get_shipping_document_result sampai READY / FAILED (maks 8x, jeda 1.5s)
+  var readyOrders = [];
+  var pendingMap = {};
+  for (var pm = 0; pm < pollCandidates.length; pm++) {
+    pendingMap[pollCandidates[pm].orderSn] = pollCandidates[pm];
+  }
+
+  var maxPollAttempts = 8;
+  for (var attempt = 0; attempt < maxPollAttempts; attempt++) {
+    var pendingList = [];
+    var pendingKeys = Object.keys(pendingMap);
+    for (var pk = 0; pk < pendingKeys.length; pk++) {
+      pendingList.push(pendingMap[pendingKeys[pk]]);
+    }
+    if (!pendingList.length) break;
+
+    var pollByDocType = {};
+    for (var pd = 0; pd < pendingList.length; pd++) {
+      var pItemOrd = pendingList[pd];
+      var dtKey = pItemOrd.resolvedDocType || requestedDocType;
+      if (!pollByDocType[dtKey]) pollByDocType[dtKey] = [];
+      pollByDocType[dtKey].push(pItemOrd);
+    }
+
+    var dtKeys = Object.keys(pollByDocType);
+    for (var dk = 0; dk < dtKeys.length; dk++) {
+      var dt = dtKeys[dk];
+      var groupOrders = pollByDocType[dt];
+      var resultListReq = groupOrders.map(function (o) {
+        var entry = {
+          order_sn: o.orderSn,
+          shipping_document_type: dt,
+        };
+        if (o.packageNumber) entry.package_number = o.packageNumber;
+        return entry;
+      });
+      var pollRes = shopeeRequestRaw(
+        "/api/v2/logistics/get_shipping_document_result",
+        {
+          method: "post",
+          accessToken: accessToken,
+          body: { order_list: resultListReq },
+        },
+      );
+      var resItems =
+        (pollRes && pollRes.response && pollRes.response.result_list) || [];
+      for (var ri = 0; ri < resItems.length; ri++) {
+        var rItem = resItems[ri];
+        var rSn = rItem && rItem.order_sn ? String(rItem.order_sn).trim() : "";
+        var rOrd = pendingMap[rSn];
+        if (!rOrd) continue;
+        var st = String(rItem.status || "").toUpperCase().trim();
+        if (st === "READY") {
+          readyOrders.push(rOrd);
+          delete pendingMap[rSn];
+        } else if (st === "FAILED") {
+          pushFailed(
+            rOrd,
+            rItem.fail_message ||
+              "Shopee gagal memproses resi (" + (rItem.fail_error || "FAILED") + ").",
+          );
+          delete pendingMap[rSn];
+        }
+      }
+    }
+
+    if (Object.keys(pendingMap).length > 0 && attempt < maxPollAttempts - 1) {
+      Utilities.sleep(1500);
+    }
+  }
+
+  var remainingPendingKeys = Object.keys(pendingMap);
+  for (var rk = 0; rk < remainingPendingKeys.length; rk++) {
+    pushFailed(
+      pendingMap[remainingPendingKeys[rk]],
+      "Resi masih diproses oleh Shopee (timeout). Silakan coba cetak ulang beberapa saat lagi.",
+    );
+  }
+
+  if (!readyOrders.length) {
+    return {
+      pdfParts: pdfParts,
+      succeededOrders: succeededOrders,
+      failedOrders: failedOrders,
+    };
+  }
+
+  // Tahap F: Unduh binary PDF dikelompokkan per (resolvedDocType, liveCarrier)
+  var downloadGroups = {};
+  for (var rg = 0; rg < readyOrders.length; rg++) {
+    var ro = readyOrders[rg];
+    var grpKey =
+      (ro.resolvedDocType || requestedDocType) +
+      "||" +
+      String(ro.liveCarrier || "lainnya").toLowerCase().trim();
+    if (!downloadGroups[grpKey]) {
+      downloadGroups[grpKey] = {
+        docType: ro.resolvedDocType || requestedDocType,
+        carrier: ro.liveCarrier || "Shopee",
+        orders: [],
+      };
+    }
+    downloadGroups[grpKey].orders.push(ro);
+  }
+
+  function downloadOrdersGroup(docType, carrier, groupOrders) {
+    var dlOrderList = groupOrders.map(function (o) {
+      var entry = { order_sn: o.orderSn };
+      if (o.packageNumber) entry.package_number = o.packageNumber;
+      return entry;
+    });
+    var binRes = shopeeRequestBinary(
+      "/api/v2/logistics/download_shipping_document",
+      {
+        method: "post",
+        accessToken: accessToken,
+        body: {
+          shipping_document_type: docType,
+          order_list: dlOrderList,
+        },
+      },
+    );
+    var groupSns = groupOrders.map(function (o) {
+      return o.orderSn;
+    });
+    for (var b = 0; b < binRes.pdfBase64List.length; b++) {
+      pdfParts.push({
+        base64: binRes.pdfBase64List[b],
+        orderSns: groupSns,
+        documentType: docType,
+        carrier: carrier,
+      });
+    }
+    for (var s = 0; s < groupOrders.length; s++) {
+      var so = groupOrders[s];
+      succeededOrders.push({
+        id: so.id,
+        orderSn: so.orderSn,
+        packageNumber: so.packageNumber,
+        trackingNumber: so.trackingNumber,
+        documentType: docType,
+        carrier: carrier,
+      });
+    }
+  }
+
+  var grpKeys = Object.keys(downloadGroups);
+  for (var gk = 0; gk < grpKeys.length; gk++) {
+    var grp = downloadGroups[grpKeys[gk]];
+    try {
+      downloadOrdersGroup(grp.docType, grp.carrier, grp.orders);
+    } catch (grpErr) {
+      if (grp.orders.length > 1) {
+        // Fallback otomatis per-order bila terjadi beda sub-channel internal Shopee
+        for (var soIdx = 0; soIdx < grp.orders.length; soIdx++) {
+          var singleOrd = grp.orders[soIdx];
+          try {
+            downloadOrdersGroup(grp.docType, grp.carrier, [singleOrd]);
+          } catch (singleErr) {
+            pushFailed(
+              singleOrd,
+              (singleErr && singleErr.message) || "Gagal mengunduh file PDF resi.",
+            );
+          }
+        }
+      } else {
+        pushFailed(
+          grp.orders[0],
+          (grpErr && grpErr.message) || "Gagal mengunduh file PDF resi.",
+        );
+      }
+    }
+  }
+
+  return {
+    pdfParts: pdfParts,
+    succeededOrders: succeededOrders,
+    failedOrders: failedOrders,
+  };
+}
+
+/**
+ * Handler action POST: buat & unduh batch resi PDF Shopee.
+ */
+function handleShopeeGenerateResiBatchAction(payload) {
+  var result = generateShopeeShippingDocumentBatch(payload || {});
+  return jsonResponse({
+    success: true,
+    data: result,
   });
 }
 

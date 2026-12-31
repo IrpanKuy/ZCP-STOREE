@@ -261,6 +261,74 @@
 
     <!-- Shopee Seller Centre Order Cards Feed -->
     <template v-else>
+      <!-- Bar Aksi Resi Massal — HANYA tampil saat tab "Telah Diproses" dipilih -->
+      <div
+        v-if="canUseBulkResi"
+        class="shopee-resi-bulk-bar"
+        :class="{ 'has-selection': selectedResiOrdersCount > 0 }"
+      >
+        <div class="shopee-resi-bulk-left">
+          <label class="shopee-resi-select-all">
+            <input
+              type="checkbox"
+              class="op-checkbox"
+              :checked="allVisibleResiSelected"
+              :indeterminate.prop="someVisibleResiSelected && !allVisibleResiSelected"
+              :disabled="eligibleVisibleResiOrders.length === 0 || resiGenerating"
+              @change="toggleSelectAllVisibleResi"
+            />
+            <span>Pilih Semua di Halaman Ini ({{ eligibleVisibleResiOrders.length }})</span>
+          </label>
+
+          <span v-if="selectedResiOrdersCount > 0" class="badge-count shopee-resi-count-badge">
+            {{ selectedResiOrdersCount }} pesanan dipilih
+          </span>
+          <span v-if="selectedExpedisiSummary" class="form-hint shopee-resi-carrier-summary">
+            {{ selectedExpedisiSummary }}
+          </span>
+        </div>
+
+        <div class="shopee-resi-bulk-right">
+          <select
+            v-model="resiDocumentType"
+            class="filter-select shopee-resi-doctype-select"
+            aria-label="Format kertas resi Shopee"
+            :disabled="resiGenerating"
+          >
+            <option
+              v-for="dt in resiDocTypeOptions"
+              :key="dt.value"
+              :value="dt.value"
+            >
+              {{ dt.label }}
+            </option>
+          </select>
+
+          <button
+            v-if="selectedResiOrdersCount > 0"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            :disabled="resiGenerating"
+            @click="clearResiSelection"
+          >
+            Batal Pilih
+          </button>
+
+          <button
+            type="button"
+            class="btn btn-shopee-resi btn-sm"
+            :disabled="selectedResiOrdersCount === 0 || resiGenerating"
+            @click="generateBulkResi"
+          >
+            <span v-if="resiGenerating" class="spinner spinner-sm"></span>
+            <span v-else class="material-symbols-rounded" style="font-size: 17px;">local_printshop</span>
+            <span>
+              {{ selectedResiOrdersCount > 0 ? 'Buat Resi PDF (' + selectedResiOrdersCount + ')' : 'Buat Resi PDF' }}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <div class="shopee-list-header" aria-hidden="true">
         <div>Produk</div>
         <div>Jumlah &amp; Nilai</div>
@@ -273,11 +341,29 @@
           v-for="order in displayedList"
           :key="order.id"
           class="shopee-order-card"
-          :class="{ 'is-done': order.statusSelesai }"
+          :class="{
+            'is-done': order.statusSelesai,
+            'is-selected': canUseBulkResi && isResiOrderSelected(order.id)
+          }"
         >
           <!-- Card Header Strip -->
           <div class="shopee-card-header">
             <div class="shopee-card-header-left">
+              <label
+                v-if="canUseBulkResi"
+                class="shopee-resi-checkbox-wrap"
+                :title="isOrderEligibleForResi(order) ? 'Pilih pesanan untuk buat resi PDF' : 'Hanya pesanan Shopee yang dapat dicetak resi'"
+              >
+                <input
+                  type="checkbox"
+                  class="op-checkbox"
+                  :checked="isResiOrderSelected(order.id)"
+                  :disabled="!isOrderEligibleForResi(order) || resiGenerating"
+                  :aria-label="'Pilih pesanan ' + (order.shopeeOrderSn || order.namaPemesan)"
+                  @change="toggleSelectResiOrder(order)"
+                />
+              </label>
+
               <span class="shopee-buyer-chip">
                 <span class="material-symbols-rounded">person</span>
                 <span>{{ order.namaPemesan }}</span>
@@ -359,6 +445,15 @@
                   Print Sablon Selesai
                 </span>
                 <span v-else>Belum Print (0x)</span>
+              </span>
+
+              <span
+                v-if="Number(order.shopeeResiPrintCount) > 0"
+                class="resi-printed-badge"
+                title="Resi PDF Shopee pernah dibuat untuk pesanan ini"
+              >
+                <span class="material-symbols-rounded" style="font-size: 13px;">receipt_long</span>
+                <span>Resi Dicetak ({{ order.shopeeResiPrintCount }}x)</span>
               </span>
 
               <span class="status-badge" :class="order.statusSelesai ? 'done' : 'active'">
@@ -517,6 +612,22 @@
                 Paket: {{ order.shopeePackageNumber }}
               </div>
 
+              <div v-if="order.shopeeTrackingNumber" class="shopee-tracking-box">
+                <span class="material-symbols-rounded" style="font-size: 14px;">qr_code_2</span>
+                <span class="shopee-tracking-text" :title="order.shopeeTrackingNumber">
+                  Resi: {{ order.shopeeTrackingNumber }}
+                </span>
+                <button
+                  type="button"
+                  class="shopee-copy-btn"
+                  title="Salin No. Resi"
+                  aria-label="Salin No. Resi"
+                  @click="copyShopeeTracking(order.shopeeTrackingNumber)"
+                >
+                  <span class="material-symbols-rounded" style="font-size: 13px;">content_copy</span>
+                </button>
+              </div>
+
               <select
                 v-if="!isReadOnly"
                 class="shopee-inline-select"
@@ -579,6 +690,18 @@
 
             <!-- Col 4: Aksi -->
             <div class="shopee-col-actions">
+              <button
+                v-if="canUseBulkResi && isOrderEligibleForResi(order)"
+                type="button"
+                class="btn btn-shopee-resi btn-sm"
+                :disabled="resiGenerating"
+                title="Buat &amp; unduh PDF resi Shopee untuk pesanan ini"
+                @click="generateResiForOrders([order])"
+              >
+                <span class="material-symbols-rounded" style="font-size: 16px;">local_printshop</span>
+                <span>Cetak Resi</span>
+              </button>
+
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
@@ -805,6 +928,24 @@
             <div v-if="detailOrder.shopeePackageNumber" class="shopee-detail-kv">
               <span>No. Paket</span>
               <strong>{{ detailOrder.shopeePackageNumber }}</strong>
+            </div>
+            <div v-if="detailOrder.shopeeTrackingNumber" class="shopee-detail-kv">
+              <span>No. Resi</span>
+              <strong style="display: inline-flex; align-items: center; gap: 4px;">
+                <span>{{ detailOrder.shopeeTrackingNumber }}</span>
+                <button
+                  type="button"
+                  class="shopee-copy-btn"
+                  title="Salin No. Resi"
+                  @click="copyShopeeTracking(detailOrder.shopeeTrackingNumber)"
+                >
+                  <span class="material-symbols-rounded" style="font-size: 14px;">content_copy</span>
+                </button>
+              </strong>
+            </div>
+            <div v-if="Number(detailOrder.shopeeResiPrintCount) > 0" class="shopee-detail-kv">
+              <span>Status Cetak Resi</span>
+              <strong>Sudah dicetak ({{ detailOrder.shopeeResiPrintCount }}x)</strong>
             </div>
             <div v-if="detailOrder.shopeePaymentMethod" class="shopee-detail-kv">
               <span>Metode Bayar</span>
@@ -1661,6 +1802,18 @@
     @close="notepadOpen = false"
     @notify="$emit('notify', $event)"
   ></pesanan-notepad-modal>
+
+  <!-- Shopee Resi PDF Modal -->
+  <shopee-resi-modal
+    :visible="resiModalVisible"
+    :loading="resiGenerating"
+    :progress="resiProgress"
+    :result="resiResult"
+    :error-message="resiError"
+    @close="closeResiModal"
+    @download="downloadCurrentResiPdf"
+    @retry-failed="retryFailedResi"
+  ></shopee-resi-modal>
 </div>
 </template>
 
@@ -1668,6 +1821,16 @@
 import { ZcpMasterService } from '../services/masterService.js';
 import { ZcpDriveService } from '../services/driveService.js';
 import { ZcpPesananService } from '../services/pesananService.js';
+import { ZcpShopeeResiService } from '../services/shopeeResiService.js';
+
+var RESI_DOC_TYPE_STORAGE_KEY = 'zcp_shopee_resi_doc_type';
+function readSavedResiDocType() {
+  try {
+    var v = localStorage.getItem(RESI_DOC_TYPE_STORAGE_KEY);
+    if (v === 'NORMAL_AIR_WAYBILL' || v === 'THERMAL_AIR_WAYBILL') return v;
+  } catch (e) {}
+  return 'THERMAL_AIR_WAYBILL';
+}
 
 var stagedFileSeq = 1;
 var produkRowSeq = 1;
@@ -1853,10 +2016,27 @@ export default {
       newGroupName: '',
       newGroupCatatan: '',
       groupModalError: '',
-      savingGroupModal: false
+      savingGroupModal: false,
+      selectedResiOrdersMap: {},
+      resiDocumentType: readSavedResiDocType(),
+      resiModalVisible: false,
+      resiGenerating: false,
+      resiProgress: { percent: 0, label: '', detail: '' },
+      resiResult: null,
+      resiError: ''
     };
   },
   watch: {
+    isTelahDiprosesTab: function (val) {
+      if (!val && Object.keys(this.selectedResiOrdersMap || {}).length > 0) {
+        this.selectedResiOrdersMap = {};
+      }
+    },
+    resiDocumentType: function (val) {
+      try {
+        localStorage.setItem(RESI_DOC_TYPE_STORAGE_KEY, val);
+      } catch (e) {}
+    },
     defaultPageSize: function (val) {
       this.localPageSize = val;
       this.currentPage = 1;
@@ -1877,6 +2057,64 @@ export default {
     },
     isReadOnly: function () {
       return this.userRole === 'karyawan';
+    },
+    isTelahDiprosesTab: function () {
+      return String(this.statusShopeeFilter || '').trim().toLowerCase() === 'telah diproses';
+    },
+    canUseBulkResi: function () {
+      return !this.isReadOnly && this.isTelahDiprosesTab;
+    },
+    resiDocTypeOptions: function () {
+      return ZcpShopeeResiService.DOC_TYPES;
+    },
+    eligibleVisibleResiOrders: function () {
+      return (this.displayedList || []).filter(function (o) {
+        return ZcpShopeeResiService.isOrderEligibleForShopeeResi(o);
+      });
+    },
+    selectedResiOrdersList: function () {
+      var map = this.selectedResiOrdersMap || {};
+      return Object.keys(map).map(function (k) {
+        return map[k];
+      });
+    },
+    selectedResiOrdersCount: function () {
+      return this.selectedResiOrdersList.length;
+    },
+    allVisibleResiSelected: function () {
+      var eligible = this.eligibleVisibleResiOrders;
+      if (!eligible.length) return false;
+      var map = this.selectedResiOrdersMap || {};
+      return eligible.every(function (o) {
+        return Boolean(map[o.id]);
+      });
+    },
+    someVisibleResiSelected: function () {
+      var eligible = this.eligibleVisibleResiOrders;
+      if (!eligible.length) return false;
+      var map = this.selectedResiOrdersMap || {};
+      return eligible.some(function (o) {
+        return Boolean(map[o.id]);
+      });
+    },
+    selectedExpedisiSummary: function () {
+      var list = this.selectedResiOrdersList;
+      if (!list.length) return '';
+      var counts = {};
+      var orderKeys = [];
+      list.forEach(function (o) {
+        var name = String((o && o.namaExpedisi) || 'Lainnya').trim() || 'Lainnya';
+        if (!counts[name]) {
+          counts[name] = 0;
+          orderKeys.push(name);
+        }
+        counts[name] += 1;
+      });
+      return orderKeys
+        .map(function (k) {
+          return k + ' (' + counts[k] + ')';
+        })
+        .join(', ');
     },
     hasActiveFilters: function () {
       return Boolean(
@@ -2090,8 +2328,170 @@ export default {
       this.searchDebounceTimer = null;
     }
     this.revokeAllStagedPreviews();
+    this.revokeResiPdfUrl();
   },
   methods: {
+    revokeResiPdfUrl: function () {
+      if (this.resiResult && this.resiResult.pdfUrl) {
+        try {
+          URL.revokeObjectURL(this.resiResult.pdfUrl);
+        } catch (e) {}
+      }
+    },
+    isOrderEligibleForResi: function (order) {
+      return ZcpShopeeResiService.isOrderEligibleForShopeeResi(order);
+    },
+    isResiOrderSelected: function (orderId) {
+      return Boolean(orderId && this.selectedResiOrdersMap && this.selectedResiOrdersMap[orderId]);
+    },
+    toggleSelectResiOrder: function (order) {
+      if (!this.canUseBulkResi || !order || !order.id || !this.isOrderEligibleForResi(order)) return;
+      var next = Object.assign({}, this.selectedResiOrdersMap);
+      if (next[order.id]) {
+        delete next[order.id];
+      } else {
+        next[order.id] = order;
+      }
+      this.selectedResiOrdersMap = next;
+    },
+    toggleSelectAllVisibleResi: function () {
+      if (!this.canUseBulkResi) return;
+      var eligible = this.eligibleVisibleResiOrders;
+      if (!eligible.length) return;
+      var next = Object.assign({}, this.selectedResiOrdersMap);
+      if (this.allVisibleResiSelected) {
+        eligible.forEach(function (o) {
+          delete next[o.id];
+        });
+      } else {
+        eligible.forEach(function (o) {
+          next[o.id] = o;
+        });
+      }
+      this.selectedResiOrdersMap = next;
+    },
+    clearResiSelection: function () {
+      this.selectedResiOrdersMap = {};
+    },
+    generateBulkResi: function () {
+      if (!this.canUseBulkResi || !this.selectedResiOrdersList.length) return;
+      this.generateResiForOrders(this.selectedResiOrdersList);
+    },
+    generateResiForOrders: async function (orders) {
+      if (!this.canUseBulkResi || this.resiGenerating) return;
+      var targets = (Array.isArray(orders) ? orders : []).filter(function (o) {
+        return ZcpShopeeResiService.isOrderEligibleForShopeeResi(o);
+      });
+      if (!targets.length) {
+        this.$emit('notify', {
+          type: 'warning',
+          message: 'Pilih minimal 1 pesanan Shopee yang valid untuk mencetak resi.'
+        });
+        return;
+      }
+
+      this.revokeResiPdfUrl();
+      this.resiResult = null;
+      this.resiError = '';
+      this.resiProgress = {
+        percent: 5,
+        label: 'Menyiapkan ' + targets.length + ' pesanan...',
+        detail: this.resiDocumentType === 'NORMAL_AIR_WAYBILL' ? 'Format Normal (A4)' : 'Format Thermal (100×150 mm)'
+      };
+      this.resiGenerating = true;
+      this.resiModalVisible = true;
+
+      var self = this;
+      try {
+        var res = await ZcpShopeeResiService.generateBulkResiPdf(
+          targets,
+          { documentType: this.resiDocumentType },
+          function (prog) {
+            self.resiProgress = prog;
+          }
+        );
+        this.resiResult = res;
+
+        if (res.succeededOrders && res.succeededOrders.length > 0) {
+          var nextSelected = Object.assign({}, this.selectedResiOrdersMap);
+          var okById = {};
+          res.succeededOrders.forEach(function (ok) {
+            if (ok.id) {
+              okById[ok.id] = ok;
+              delete nextSelected[ok.id];
+            }
+          });
+          this.selectedResiOrdersMap = nextSelected;
+
+          // Optimistic update badge & tracking number di list saat ini
+          (this.pesananList || []).forEach(function (ord) {
+            var hit = ord && okById[ord.id];
+            if (!hit) return;
+            ord.shopeeResiPrintCount = (Number(ord.shopeeResiPrintCount) || 0) + 1;
+            if (hit.trackingNumber) ord.shopeeTrackingNumber = hit.trackingNumber;
+            if (hit.packageNumber) ord.shopeePackageNumber = hit.packageNumber;
+          });
+
+          this.$emit('refresh-orders');
+        }
+
+        if (res.succeededOrders.length > 0 && res.failedOrders.length === 0) {
+          this.$emit('notify', {
+            type: 'success',
+            message:
+              'Berhasil membuat 1 file PDF berisi ' +
+              res.succeededOrders.length +
+              ' resi (' +
+              res.pageCount +
+              ' halaman).'
+          });
+        } else if (res.succeededOrders.length > 0 && res.failedOrders.length > 0) {
+          this.$emit('notify', {
+            type: 'warning',
+            message:
+              res.succeededOrders.length +
+              ' resi berhasil digabung ke 1 PDF, ' +
+              res.failedOrders.length +
+              ' pesanan gagal. Lihat detail di modal.'
+          });
+        } else {
+          this.$emit('notify', {
+            type: 'error',
+            message: 'Tidak ada resi yang berhasil dibuat. Periksa alasan di modal.'
+          });
+        }
+      } catch (err) {
+        this.resiError = (err && err.message) || 'Terjadi kesalahan saat membuat resi PDF.';
+        this.$emit('notify', {
+          type: 'error',
+          message: this.resiError
+        });
+      } finally {
+        this.resiGenerating = false;
+      }
+    },
+    downloadCurrentResiPdf: function () {
+      if (!this.resiResult || !this.resiResult.pdfBlob) return;
+      ZcpShopeeResiService.triggerPdfDownload(this.resiResult.pdfBlob, this.resiResult.fileName);
+    },
+    retryFailedResi: function () {
+      if (!this.resiResult || !Array.isArray(this.resiResult.failedOrders)) return;
+      var retryOrders = this.resiResult.failedOrders
+        .map(function (f) {
+          return f && f.orderRef;
+        })
+        .filter(Boolean);
+      if (retryOrders.length) {
+        this.generateResiForOrders(retryOrders);
+      }
+    },
+    closeResiModal: function () {
+      if (this.resiGenerating) return;
+      this.revokeResiPdfUrl();
+      this.resiModalVisible = false;
+      this.resiResult = null;
+      this.resiError = '';
+    },
     onKeydown: function (e) {
       if (e && e.key === 'Escape') {
         if (this.lightboxImage) {
@@ -2198,6 +2598,18 @@ export default {
           this.$emit('notify', {
             type: 'success',
             message: 'No. Pesanan Shopee "' + sn + '" disalin.'
+          });
+        }
+      } catch (e) {}
+    },
+    copyShopeeTracking: async function (tracking) {
+      if (!tracking) return;
+      try {
+        if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(tracking);
+          this.$emit('notify', {
+            type: 'success',
+            message: 'No. Resi "' + tracking + '" disalin.'
           });
         }
       } catch (e) {}

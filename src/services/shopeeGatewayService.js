@@ -154,6 +154,9 @@ export const ZcpShopeeGatewayService = {
   },
   fetchBuyerChat: function (payload, overrideConfig) {
     return postToGas('shopeeFetchBuyerChat', payload || {}, overrideConfig);
+  },
+  generateShippingDocumentsBatch: function (payload, overrideConfig) {
+    return postToGas('shopeeGenerateResiBatch', payload || {}, overrideConfig);
   }
 };
 

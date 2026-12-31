@@ -73,6 +73,13 @@ service cloud.firestore {
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['desainSelesai', 'updatedAt'])
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['statusShopeeId', 'namaStatusShopee', 'updatedAt'])
               || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'shopeePackageNumber',
+                'shopeeTrackingNumber',
+                'shopeeResiPrintCount',
+                'shopeeResiLastPrintedAt',
+                'updatedAt'
+              ])
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                 'statusShopeeId',
                 'namaStatusShopee',
                 'shopeeOrderStatus',
