@@ -20,6 +20,11 @@
         </p>
       </div>
       <div class="kulakan-hero-actions">
+        <button type="button" class="btn btn-secondary" @click="notepadOpen = true">
+          <span class="material-symbols-rounded" style="font-size: 19px;">edit_note</span>
+          <span>Buka Notepad</span>
+        </button>
+
         <button
           type="button"
           class="btn btn-kulakan-all"
@@ -535,6 +540,90 @@
 
       <!-- TAB 2: RIWAYAT SUDAH DIKULAK -->
       <div v-else class="kulakan-tab-body">
+        <!-- Filter Status Pills Riwayat -->
+        <div v-if="kulakanLogsList.length" class="kulakan-status-pills">
+          <button
+            type="button"
+            class="kulakan-status-pill"
+            :class="{ active: historyStatusTab === 'all' }"
+            @click="historyStatusTab = 'all'"
+          >
+            <span>Semua (Belum &amp; Telah Diproses)</span>
+            <span class="kulakan-pill-count">{{ historyStatusCounts.allPcs }} pcs</span>
+          </button>
+          <button
+            type="button"
+            class="kulakan-status-pill is-orange"
+            :class="{ active: historyStatusTab === 'belum_diproses' }"
+            @click="historyStatusTab = 'belum_diproses'"
+          >
+            <span>Pesanan Belum Diproses</span>
+            <span class="kulakan-pill-count">{{ historyStatusCounts.belumPcs }} pcs</span>
+          </button>
+          <button
+            type="button"
+            class="kulakan-status-pill is-sky"
+            :class="{ active: historyStatusTab === 'telah_diproses' }"
+            @click="historyStatusTab = 'telah_diproses'"
+          >
+            <span>Telah Diproses</span>
+            <span class="kulakan-pill-count">{{ historyStatusCounts.telahPcs }} pcs</span>
+          </button>
+        </div>
+
+        <!-- Toolbar Search / Filter / Sort Riwayat -->
+        <div v-if="kulakanLogsList.length" class="kulakan-toolbar">
+          <div class="search-box kulakan-search-wrap">
+            <span class="material-symbols-rounded kulakan-search-icon">search</span>
+            <input
+              v-model="historySearchQuery"
+              type="text"
+              class="form-control kulakan-search-input"
+              placeholder="Cari produk, varian, pemesan, no. pesanan, pencatat..."
+            />
+            <button
+              v-if="historySearchQuery"
+              type="button"
+              class="kulakan-search-clear"
+              aria-label="Hapus pencarian riwayat"
+              @click="historySearchQuery = ''"
+            >
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
+
+          <select v-model="historyKategoriFilter" class="form-select kulakan-filter-select">
+            <option value="">Semua Kategori</option>
+            <option v-for="kat in kategoriProdukList" :key="kat.id" :value="kat.id">
+              {{ kat.namaKategori }}
+            </option>
+          </select>
+
+          <select v-model="historyProdukFilter" class="form-select kulakan-filter-select kulakan-produk-select">
+            <option value="">Semua Produk</option>
+            <option v-for="p in historyProdukOptions" :key="p.value" :value="p.value">
+              {{ p.label }}
+            </option>
+          </select>
+
+          <select v-model="historySortBy" class="form-select kulakan-sort-select">
+            <option value="newest">Urutkan: Terbaru</option>
+            <option value="oldest">Urutkan: Terlama</option>
+            <option value="qty_desc">Urutkan: Qty Terbanyak</option>
+            <option value="name_asc">Urutkan: Nama A-Z</option>
+          </select>
+
+          <button
+            v-if="hasActiveHistoryFilter"
+            type="button"
+            class="btn btn-ghost btn-sm"
+            @click="resetHistoryFilters"
+          >
+            <span class="material-symbols-rounded">restart_alt</span>
+            <span>Reset</span>
+          </button>
+        </div>
+
         <div v-if="!kulakanLogsList.length" class="empty-state kulakan-empty">
           <div class="empty-icon">
             <span class="material-symbols-rounded">history</span>
@@ -543,9 +632,25 @@
           <p>Klik tombol <strong>Sudah Dikulak</strong> pada varian atau produk untuk mulai mencatat riwayat restock.</p>
         </div>
 
+        <div v-else-if="!filteredHistoryLogs.length" class="empty-state kulakan-empty">
+          <div class="empty-icon">
+            <span class="material-symbols-rounded">search_off</span>
+          </div>
+          <h3>Riwayat Tidak Ditemukan</h3>
+          <p>Tidak ada riwayat kulakan yang cocok dengan filter pencarian saat ini.</p>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            style="margin-top: 12px;"
+            @click="resetHistoryFilters"
+          >
+            Reset Filter
+          </button>
+        </div>
+
         <div v-else class="kulakan-history-list">
           <div
-            v-for="log in kulakanLogsList"
+            v-for="log in filteredHistoryLogs"
             :key="log.id"
             class="kulakan-history-card"
           >
@@ -823,14 +928,24 @@
         </div>
       </div>
     </div>
+    <!-- Notepad Kulakan Modal (berbagi koleksi notepads dengan Pesanan) -->
+    <pesanan-notepad-modal
+      :visible="notepadOpen"
+      @close="notepadOpen = false"
+      @notify="$emit('toast', $event)"
+    ></pesanan-notepad-modal>
   </div>
 </template>
 
 <script>
 import { ZcpKulakanService } from '../services/kulakanService.js';
+import PesananNotepadModal from './PesananNotepadModal.vue';
 
 export default {
   name: 'KulakanView',
+  components: {
+    PesananNotepadModal
+  },
   props: {
     pesananList: { type: Array, default: function () { return []; } },
     produkList: { type: Array, default: function () { return []; } },
@@ -851,11 +966,17 @@ export default {
       produkFilter: '',
       sortBy: 'qty_desc',
       viewMode: 'orders',
+      historyStatusTab: 'all',
+      historySearchQuery: '',
+      historyKategoriFilter: '',
+      historyProdukFilter: '',
+      historySortBy: 'newest',
       collapsedProducts: {},
       collapsedOrders: {},
       expandedHistories: {},
       detailModalRowKey: '',
       detailSelectedImage: '',
+      notepadOpen: false,
       lightboxImage: {
         visible: false,
         url: '',
@@ -920,6 +1041,160 @@ export default {
           this.produkFilter ||
           String(this.searchQuery || '').trim()
       );
+    },
+    historyProdukLookup: function () {
+      var byId = {};
+      var byName = {};
+      (this.produkList || []).forEach(function (p) {
+        if (!p) return;
+        if (p.id) byId[String(p.id)] = p;
+        var nm = String(p.namaProduk || '').trim().toLowerCase();
+        if (nm && !byName[nm]) byName[nm] = p;
+      });
+      return { byId: byId, byName: byName };
+    },
+    historyProdukOptions: function () {
+      var seen = {};
+      var opts = [];
+      (this.filterProdukOptions || []).forEach(function (o) {
+        var key = String(o.label || '').trim().toLowerCase();
+        if (!key || seen[key]) return;
+        seen[key] = true;
+        opts.push(o);
+      });
+      (this.kulakanLogsList || []).forEach(function (log) {
+        ((log && log.items) || []).forEach(function (it) {
+          var nm = String((it && it.namaProduk) || '').trim();
+          var key = nm.toLowerCase();
+          if (!nm || seen[key]) return;
+          seen[key] = true;
+          opts.push({ value: (it && it.produkId) || nm, label: nm });
+        });
+      });
+      opts.sort(function (a, b) {
+        return a.label.localeCompare(b.label, 'id');
+      });
+      return opts;
+    },
+    historyStatusCounts: function () {
+      var allPcs = 0;
+      var belumPcs = 0;
+      var telahPcs = 0;
+      (this.kulakanLogsList || []).forEach(function (log) {
+        var items = (log && Array.isArray(log.items)) ? log.items : [];
+        if (!items.length) {
+          allPcs += Number((log && log.totalQty) || 0);
+          return;
+        }
+        items.forEach(function (it) {
+          var q = Number((it && it.qty) || 0);
+          allPcs += q;
+          if (it && it.statusBucket === 'belum_diproses') belumPcs += q;
+          else if (it && it.statusBucket === 'telah_diproses') telahPcs += q;
+        });
+      });
+      return { allPcs: allPcs, belumPcs: belumPcs, telahPcs: telahPcs };
+    },
+    hasActiveHistoryFilter: function () {
+      return Boolean(
+        this.historyStatusTab !== 'all' ||
+          this.historyKategoriFilter ||
+          this.historyProdukFilter ||
+          String(this.historySearchQuery || '').trim()
+      );
+    },
+    filteredHistoryLogs: function () {
+      var logs = Array.isArray(this.kulakanLogsList) ? this.kulakanLogsList.slice() : [];
+      var statusF = this.historyStatusTab;
+      var katF = String(this.historyKategoriFilter || '').trim();
+      var prodF = String(this.historyProdukFilter || '').trim();
+      var q = String(this.historySearchQuery || '').trim().toLowerCase();
+      var sortBy = this.historySortBy;
+      var lookup = this.historyProdukLookup;
+      var self = this;
+
+      var selectedProdObj = prodF && lookup.byId[prodF] ? lookup.byId[prodF] : null;
+      var selectedProdNameLow = selectedProdObj
+        ? String(selectedProdObj.namaProduk || '').trim().toLowerCase()
+        : prodF.toLowerCase();
+
+      var filtered = logs.filter(function (log) {
+        if (!log) return false;
+        var items = Array.isArray(log.items) ? log.items : [];
+
+        if (statusF !== 'all') {
+          var hasStatus = items.some(function (it) {
+            return it && it.statusBucket === statusF;
+          });
+          if (!hasStatus) return false;
+        }
+
+        if (katF) {
+          var hasKat = items.some(function (it) {
+            if (!it) return false;
+            var nmLow = String(it.namaProduk || '').trim().toLowerCase();
+            var prod =
+              (it.produkId && lookup.byId[String(it.produkId)]) ||
+              (nmLow && lookup.byName[nmLow]) ||
+              null;
+            var itemKatId = String(it.kategoriId || (prod && prod.kategoriId) || '').trim();
+            var itemKatName = String(it.namaKategori || (prod && prod.namaKategori) || '').trim().toLowerCase();
+            return itemKatId === katF || itemKatName === katF.toLowerCase();
+          });
+          if (!hasKat) return false;
+        }
+
+        if (prodF) {
+          var hasProd = items.some(function (it) {
+            if (!it) return false;
+            var nmLow = String(it.namaProduk || '').trim().toLowerCase();
+            return String(it.produkId || '').trim() === prodF || (selectedProdNameLow && nmLow === selectedProdNameLow);
+          });
+          if (!hasProd) return false;
+        }
+
+        if (q) {
+          var hay = [
+            log.label,
+            log.createdByName,
+            self.getHistoryTypeLabel(log.type)
+          ];
+          items.forEach(function (it) {
+            if (!it) return;
+            var nmLow = String(it.namaProduk || '').trim().toLowerCase();
+            var prod =
+              (it.produkId && lookup.byId[String(it.produkId)]) ||
+              (nmLow && lookup.byName[nmLow]) ||
+              null;
+            hay.push(it.namaProduk);
+            hay.push(it.variantLabel);
+            hay.push(it.namaPemesan);
+            hay.push(it.orderSn);
+            hay.push(it.namaStatusShopee);
+            hay.push(it.namaKategori || (prod && prod.namaKategori) || '');
+          });
+          if (hay.filter(Boolean).join(' ').toLowerCase().indexOf(q) === -1) {
+            return false;
+          }
+        }
+
+        return true;
+      });
+
+      filtered.sort(function (a, b) {
+        if (sortBy === 'oldest') {
+          return (Number(a.createdAtMs) || 0) - (Number(b.createdAtMs) || 0);
+        }
+        if (sortBy === 'qty_desc') {
+          return (Number(b.totalQty) || 0) - (Number(a.totalQty) || 0);
+        }
+        if (sortBy === 'name_asc') {
+          return String(a.label || '').localeCompare(String(b.label || ''), 'id');
+        }
+        return (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0);
+      });
+
+      return filtered;
     }
   },
   watch: {
@@ -1032,6 +1307,12 @@ export default {
       this.kategoriFilter = '';
       this.produkFilter = '';
       this.searchQuery = '';
+    },
+    resetHistoryFilters: function () {
+      this.historyStatusTab = 'all';
+      this.historyKategoriFilter = '';
+      this.historyProdukFilter = '';
+      this.historySearchQuery = '';
     },
     confirmMarkVariant: function (row) {
       var self = this;
