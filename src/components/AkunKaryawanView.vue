@@ -445,10 +445,10 @@
 
             <span class="form-hint" style="margin-top: -6px; margin-bottom: 4px; display: block;">
               <template v-if="form.tipeGajiPokok === 'mingguan'">
-                <strong>Skema Mingguan:</strong> Absensi berlaku seminggu sekali (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / minggu</strong> bertambah jika tidak absen.
+                <strong>Skema Mingguan:</strong> Absensi berlaku seminggu sekali (default pending, berubah menjadi masuk setelah Check-In). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / minggu</strong> bertambah jika sudah masuk.
               </template>
               <template v-else>
-                <strong>Skema Harian:</strong> Absensi harian (default masuk). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / hari</strong> hanya bertambah jika masuk dan tidak absen.
+                <strong>Skema Harian:</strong> Absensi harian (default pending, berubah menjadi masuk setelah Check-In). Gaji pokok <strong>{{ formatRupiah(form.gajiPokok || 0) }} / hari</strong> hanya bertambah jika sudah masuk dan tidak absen.
               </template>
             </span>
           </template>

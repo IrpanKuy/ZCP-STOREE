@@ -58,7 +58,7 @@
               <span>{{ row.dayName }}</span>
               <span v-if="row.isToday" class="badge-count">Hari Ini</span>
               <span class="absensi-status-pill" :class="'is-' + (row.attendanceStatus || 'belum')">
-                {{ row.attendanceStatus === 'izin' ? 'Izin' : row.attendanceStatus === 'tidak_masuk' ? 'Tidak Masuk' : row.attendanceStatus === 'masuk' ? 'Masuk' : 'Belum Diatur' }}
+                {{ row.attendanceStatus === 'izin' ? 'Izin' : row.attendanceStatus === 'tidak_masuk' ? 'Tidak Masuk' : row.attendanceStatus === 'masuk' ? 'Masuk' : row.attendanceStatus === 'pending' ? 'Pending' : 'Belum Diatur' }}
               </span>
             </div>
             <div class="form-hint">{{ row.formattedDate }}</div>
@@ -288,7 +288,7 @@
               <td data-label="Karyawan"><strong>{{ log.nama }}</strong></td>
               <td data-label="Absensi">
                 <span class="absensi-status-pill" :class="'is-' + (log.attendanceStatus || 'belum')">
-                  {{ log.attendanceStatus === 'izin' ? 'Izin' : log.attendanceStatus === 'tidak_masuk' ? 'Tidak Masuk' : log.attendanceStatus === 'masuk' ? 'Masuk' : 'Belum Diatur' }}
+                  {{ log.attendanceStatus === 'izin' ? 'Izin' : log.attendanceStatus === 'tidak_masuk' ? 'Tidak Masuk' : log.attendanceStatus === 'masuk' ? 'Masuk' : log.attendanceStatus === 'pending' ? 'Pending' : 'Belum Diatur' }}
                 </span>
               </td>
               <td data-label="Jam">

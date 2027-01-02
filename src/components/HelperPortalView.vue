@@ -1,5 +1,37 @@
 <template>
 <div>
+  <!-- Kartu Check-In Masuk Kerja (Helper) -->
+  <div class="card checkin-hero-card" :class="{ 'is-checked-in': hasCheckedInToday }">
+    <div class="checkin-hero-left">
+      <div class="checkin-hero-icon">
+        <span class="material-symbols-rounded">{{ hasCheckedInToday ? 'task_alt' : 'alarm_on' }}</span>
+      </div>
+      <div>
+        <div class="checkin-hero-title">Check-In Masuk Kerja</div>
+        <div class="checkin-hero-date">{{ todayDateLabel }}</div>
+      </div>
+    </div>
+
+    <div class="checkin-hero-right">
+      <div class="checkin-live-clock" aria-live="polite">{{ liveClockText }}</div>
+      <div v-if="hasCheckedInToday" class="checkin-done-badge">
+        <span class="material-symbols-rounded" style="font-size: 18px;">check_circle</span>
+        <span>Sudah Check-In &bull; Masuk pukul {{ todayCheckInTimeLabel }}</span>
+      </div>
+      <button
+        v-else
+        type="button"
+        class="btn btn-success checkin-hero-btn"
+        :disabled="checkingIn"
+        @click="$emit('check-in')"
+      >
+        <span v-if="checkingIn" class="spinner spinner-sm"></span>
+        <span v-else class="material-symbols-rounded" style="font-size: 19px;">login</span>
+        <span>{{ checkingIn ? 'Mencatat...' : 'Check-In Masuk Kerja' }}</span>
+      </button>
+    </div>
+  </div>
+
   <!-- 3 KPI Total Bayaran Helper -->
   <div class="kpi-grid">
     <div class="kpi-card kpi-blue">
@@ -254,20 +286,36 @@ export default {
     },
     loading: { type: Boolean, default: false },
     loadingTugas: { type: Boolean, default: false },
+    todayCheckIn: { type: Object, default: null },
+    checkingIn: { type: Boolean, default: false },
     defaultPageSize: {
       type: [Number, String],
       default: 10
     }
   },
-  emits: ['notify', 'request-confirm'],
+  emits: ['notify', 'request-confirm', 'check-in'],
   data: function () {
     return {
       selectedTugasId: '',
       saving: false,
       periodFilter: 'week',
       currentPage: 1,
-      localPageSize: this.defaultPageSize
+      localPageSize: this.defaultPageSize,
+      liveNow: new Date(),
+      liveClockTimer: null
     };
+  },
+  mounted: function () {
+    var self = this;
+    this.liveClockTimer = setInterval(function () {
+      self.liveNow = new Date();
+    }, 1000);
+  },
+  beforeUnmount: function () {
+    if (this.liveClockTimer) {
+      clearInterval(this.liveClockTimer);
+      this.liveClockTimer = null;
+    }
   },
   watch: {
     defaultPageSize: function (val) {
@@ -281,6 +329,30 @@ export default {
   computed: {
     currentUid: function () {
       return (this.user && this.user.uid) || '';
+    },
+    hasCheckedInToday: function () {
+      return Boolean(
+        this.todayCheckIn &&
+          (this.todayCheckIn.checkedIn ||
+            this.todayCheckIn.checkInAt ||
+            this.todayCheckIn.checkInTime)
+      );
+    },
+    todayCheckInTimeLabel: function () {
+      if (!this.hasCheckedInToday) return '';
+      return ZcpAttendanceService.formatCheckInTime(this.todayCheckIn, false) || '-';
+    },
+    liveClockText: function () {
+      return ZcpAttendanceService.formatTimeHHmm(this.liveNow, true);
+    },
+    todayDateLabel: function () {
+      var d = this.liveNow instanceof Date ? this.liveNow : new Date();
+      return d.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
     },
     selectedTugas: function () {
       var tid = this.selectedTugasId;

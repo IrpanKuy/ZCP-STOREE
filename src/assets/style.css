@@ -12424,3 +12424,265 @@ textarea {
     height: 360px;
   }
 }
+
+/* =========================================================
+   Fitur Check-In Masuk Kerja & Status Pending Absensi
+   ========================================================= */
+.absensi-status-pill.is-pending {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+  border: 1px solid rgba(59, 130, 246, 0.24);
+}
+
+[data-theme="dark"] .absensi-status-pill.is-pending {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.34);
+}
+
+.absensi-cell-btn.is-pending {
+  background: rgba(59, 130, 246, 0.12);
+  color: #2563eb;
+  border-color: rgba(59, 130, 246, 0.28);
+}
+
+[data-theme="dark"] .absensi-cell-btn.is-pending {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.34);
+}
+
+.absensi-cell-text {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.absensi-checkin-time {
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+.absensi-checkin-time-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.24);
+}
+
+[data-theme="dark"] .absensi-checkin-time-chip {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+/* Navbar Check-In Button & Pill */
+.navbar-checkin-btn {
+  background: #10b981;
+  color: #fff;
+  border: 1px solid #10b981;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.navbar-checkin-btn:hover:not(:disabled) {
+  background: #059669;
+  border-color: #059669;
+}
+
+.navbar-checkin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+[data-theme="dark"] .navbar-checkin-pill {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.34);
+}
+
+/* Hero Check-In Card (Admin, Karyawan, Helper) */
+.checkin-hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border-color);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, var(--bg-surface) 60%);
+}
+
+.checkin-hero-card.is-checked-in {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.checkin-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.checkin-hero-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .checkin-hero-icon {
+  background: rgba(16, 185, 129, 0.24);
+  color: #34d399;
+}
+
+.checkin-hero-icon .material-symbols-rounded {
+  font-size: 26px;
+}
+
+.checkin-hero-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.checkin-hero-date {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.checkin-hero-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.checkin-live-clock {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.checkin-hero-btn {
+  padding: 10px 18px;
+  font-weight: 700;
+}
+
+.checkin-done-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+[data-theme="dark"] .checkin-done-badge {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.34);
+}
+
+/* Strip daftar staf yang belum Check-In hari ini (Superadmin) */
+.checkin-pending-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 20px 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.26);
+}
+
+.checkin-pending-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #b45309;
+}
+
+[data-theme="dark"] .checkin-pending-title {
+  color: #fbbf24;
+}
+
+.checkin-pending-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.checkin-pending-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+@media (max-width: 768px) {
+  .checkin-hero-card {
+    padding: 14px;
+    align-items: flex-start;
+  }
+
+  .checkin-hero-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .checkin-live-clock {
+    font-size: 20px;
+  }
+
+  .checkin-pending-strip {
+    margin: 0 12px 12px;
+  }
+
+  .navbar-checkin-pill {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+}

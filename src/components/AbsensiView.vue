@@ -2,6 +2,46 @@
 <div>
   <!-- ==================== MODE KARYAWAN / ADMIN ==================== -->
   <template v-if="!isSuperadmin">
+    <!-- Kartu Check-In Masuk Kerja Hari Ini -->
+    <div class="card checkin-hero-card" :class="{ 'is-checked-in': hasCheckedInToday }">
+      <div class="checkin-hero-left">
+        <div class="checkin-hero-icon">
+          <span class="material-symbols-rounded">{{ hasCheckedInToday ? 'task_alt' : 'alarm_on' }}</span>
+        </div>
+        <div>
+          <div class="checkin-hero-title">Check-In Masuk Kerja</div>
+          <div class="checkin-hero-date">{{ todayDateLabel }}</div>
+        </div>
+      </div>
+
+      <div class="checkin-hero-right">
+        <div class="checkin-live-clock" aria-live="polite">{{ liveClockText }}</div>
+        <div v-if="hasCheckedInToday" class="checkin-done-badge">
+          <span class="material-symbols-rounded" style="font-size: 18px;">check_circle</span>
+          <span>Sudah Check-In &bull; Masuk pukul {{ todayCheckInTimeLabel }}</span>
+        </div>
+        <div
+          v-else-if="todayCheckIn && (todayCheckIn.status === 'izin' || todayCheckIn.status === 'tidak_masuk')"
+          class="absensi-status-pill"
+          :class="'is-' + todayCheckIn.status"
+        >
+          <span class="material-symbols-rounded" style="font-size: 16px;">{{ statusMeta(todayCheckIn.status).icon }}</span>
+          <span>Hari ini tercatat: {{ statusMeta(todayCheckIn.status).label }}</span>
+        </div>
+        <button
+          v-else
+          type="button"
+          class="btn btn-success checkin-hero-btn"
+          :disabled="checkingIn"
+          @click="$emit('check-in')"
+        >
+          <span v-if="checkingIn" class="spinner spinner-sm"></span>
+          <span v-else class="material-symbols-rounded" style="font-size: 19px;">login</span>
+          <span>{{ checkingIn ? 'Mencatat...' : 'Check-In Masuk Kerja' }}</span>
+        </button>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom: 16px;">
       <div class="panel-toolbar" style="margin-bottom: 0;">
         <div class="panel-heading">
@@ -22,7 +62,7 @@
       </div>
     </div>
 
-    <div class="kpi-grid" style="margin-bottom: 16px;">
+    <div class="kpi-grid kpi-grid-4" style="margin-bottom: 16px;">
       <div class="kpi-card kpi-green">
         <div class="kpi-top">
           <div>
@@ -34,7 +74,21 @@
           </div>
         </div>
         <div class="kpi-divider"></div>
-        <div class="kpi-footer">Periode yang tampil saat ini</div>
+        <div class="kpi-footer">Sudah Check-In / disetujui Masuk</div>
+      </div>
+
+      <div class="kpi-card kpi-blue">
+        <div class="kpi-top">
+          <div>
+            <div class="kpi-label">Pending</div>
+            <div class="kpi-value">{{ selfStats.pending }}</div>
+          </div>
+          <div class="kpi-icon-box">
+            <span class="material-symbols-rounded">schedule</span>
+          </div>
+        </div>
+        <div class="kpi-divider"></div>
+        <div class="kpi-footer">Menunggu Check-In masuk kerja</div>
       </div>
 
       <div class="kpi-card kpi-amber">
@@ -146,6 +200,7 @@
             <tr>
               <th>Hari &amp; Tanggal</th>
               <th>Status Kehadiran</th>
+              <th>Waktu Masuk</th>
               <th>Alasan / Keterangan</th>
               <th class="col-actions">Aksi</th>
             </tr>
@@ -167,10 +222,25 @@
                   <span>{{ statusMeta(day.status).label }}</span>
                 </span>
               </td>
+              <td data-label="Waktu Masuk">
+                <span v-if="day.checkInTime" class="absensi-checkin-time-chip">
+                  <span class="material-symbols-rounded" style="font-size: 14px;">schedule</span>
+                  <span>{{ day.checkInTime }}</span>
+                </span>
+                <span v-else class="form-hint">-</span>
+              </td>
               <td data-label="Alasan / Keterangan">
                 <span v-if="day.record && day.record.alasan">{{ day.record.alasan }}</span>
                 <span v-else class="form-hint">
-                  {{ day.status === 'masuk' ? 'Hadir' : day.status === null ? 'Belum diatur' : '-' }}
+                  {{
+                    day.status === 'masuk'
+                      ? (day.checkInTime ? 'Hadir (Check-In ' + day.checkInTime + ')' : 'Hadir')
+                      : day.status === 'pending'
+                        ? 'Menunggu Check-In'
+                        : day.status === null
+                          ? 'Belum diatur'
+                          : '-'
+                  }}
                 </span>
                 <div
                   v-if="day.record && day.record.recordedByRole === 'superadmin'"
@@ -184,36 +254,49 @@
                 <span v-if="!isCurrentWeekSelected" class="form-hint">
                   Read-only (Minggu lalu)
                 </span>
-                <span v-else-if="!day.status" class="form-hint">
-                  Belum dibuat Superadmin
-                </span>
                 <span
-                  v-else-if="day.record && day.record.recordedByRole === 'superadmin' && day.status !== 'masuk'"
+                  v-else-if="day.record && day.record.recordedByRole === 'superadmin' && day.status !== 'masuk' && day.status !== 'pending'"
                   class="form-hint"
                 >
                   Dikunci Superadmin
                 </span>
                 <div v-else class="action-group">
                   <button
+                    v-if="day.isToday && !hasCheckedInToday && (!day.status || day.status === 'pending')"
                     type="button"
-                    class="btn btn-sm"
-                    :class="day.status === 'izin' ? 'btn-primary' : 'btn-secondary'"
-                    :disabled="busyKey === ('harian_' + day.ymd)"
-                    @click="openSelfActionModal('harian', day.ymd, day.dayName + ', ' + day.formattedDate, 'izin', day.record)"
+                    class="btn btn-success btn-sm"
+                    :disabled="checkingIn"
+                    @click="$emit('check-in')"
                   >
-                    <span class="material-symbols-rounded" style="font-size: 16px;">event_busy</span>
-                    <span>{{ day.status === 'izin' ? 'Edit Izin' : 'Izin' }}</span>
+                    <span v-if="checkingIn" class="spinner spinner-sm"></span>
+                    <span v-else class="material-symbols-rounded" style="font-size: 16px;">login</span>
+                    <span>Check-In</span>
                   </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    :class="day.status === 'tidak_masuk' ? 'btn-danger' : 'btn-danger-outline'"
-                    :disabled="busyKey === ('harian_' + day.ymd)"
-                    @click="openSelfActionModal('harian', day.ymd, day.dayName + ', ' + day.formattedDate, 'tidak_masuk', day.record)"
-                  >
-                    <span class="material-symbols-rounded" style="font-size: 16px;">cancel</span>
-                    <span>Tidak Masuk</span>
-                  </button>
+                  <span v-if="!day.status && !day.isToday" class="form-hint">
+                    Belum dibuat Superadmin
+                  </span>
+                  <template v-else-if="day.status">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :class="day.status === 'izin' ? 'btn-primary' : 'btn-secondary'"
+                      :disabled="busyKey === ('harian_' + day.ymd)"
+                      @click="openSelfActionModal('harian', day.ymd, day.dayName + ', ' + day.formattedDate, 'izin', day.record)"
+                    >
+                      <span class="material-symbols-rounded" style="font-size: 16px;">event_busy</span>
+                      <span>{{ day.status === 'izin' ? 'Edit Izin' : 'Izin' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :class="day.status === 'tidak_masuk' ? 'btn-danger' : 'btn-danger-outline'"
+                      :disabled="busyKey === ('harian_' + day.ymd)"
+                      @click="openSelfActionModal('harian', day.ymd, day.dayName + ', ' + day.formattedDate, 'tidak_masuk', day.record)"
+                    >
+                      <span class="material-symbols-rounded" style="font-size: 16px;">cancel</span>
+                      <span>Tidak Masuk</span>
+                    </button>
+                  </template>
                 </div>
               </td>
             </tr>
@@ -273,7 +356,7 @@
               <td data-label="Alasan / Keterangan">
                 <span v-if="wk.record && wk.record.alasan">{{ wk.record.alasan }}</span>
                 <span v-else class="form-hint">
-                  {{ wk.status === 'masuk' ? 'Hadir' : '-' }}
+                  {{ wk.status === 'masuk' ? 'Hadir' : wk.status === 'pending' ? 'Menunggu Check-In' : '-' }}
                 </span>
                 <div
                   v-if="wk.record && wk.record.recordedByRole === 'superadmin'"
@@ -288,7 +371,7 @@
                   Read-only (Minggu lalu)
                 </span>
                 <span
-                  v-else-if="wk.record && wk.record.recordedByRole === 'superadmin' && wk.status !== 'masuk'"
+                  v-else-if="wk.record && wk.record.recordedByRole === 'superadmin' && wk.status !== 'masuk' && wk.status !== 'pending'"
                   class="form-hint"
                 >
                   Dikunci Superadmin
@@ -321,6 +404,45 @@
         </table>
       </div>
     </div>
+
+    <!-- Ringkasan Check-In Harian Minggu Ini (untuk user skema Mingguan) -->
+    <div v-if="isWeeklyUser" class="card" style="margin-top: 16px;">
+      <div class="panel-toolbar">
+        <div class="panel-heading">
+          <h2>Riwayat Check-In Harian (Minggu Ini)</h2>
+          <p>Rekaman jam masuk kerja harian Anda pada minggu berjalan.</p>
+        </div>
+      </div>
+
+      <div v-if="!selfWeeklyCheckInLogs.length" class="empty-state" style="padding: 24px 16px;">
+        <p style="margin: 0;">Belum ada catatan Check-In minggu ini.</p>
+      </div>
+      <div v-else class="table-container">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th>Tanggal</th>
+              <th>Waktu Masuk</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="log in selfWeeklyCheckInLogs" :key="log.id">
+              <td data-label="Tanggal"><strong>{{ log.tanggal }}</strong></td>
+              <td data-label="Waktu Masuk">
+                <span class="absensi-checkin-time-chip">
+                  <span class="material-symbols-rounded" style="font-size: 14px;">schedule</span>
+                  <span>{{ formatRecCheckInTime(log, true) }}</span>
+                </span>
+              </td>
+              <td data-label="Status">
+                <span class="absensi-status-pill is-masuk">Masuk</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </template>
 
   <!-- ==================== MODE SUPERADMIN ==================== -->
@@ -329,16 +451,16 @@
       <div class="kpi-card kpi-blue">
         <div class="kpi-top">
           <div>
-            <div class="kpi-label">Karyawan Aktif</div>
-            <div class="kpi-value">{{ activeEmployees.length }}</div>
+            <div class="kpi-label">Check-In Hari Ini</div>
+            <div class="kpi-value">{{ todayCheckInSummary.checkedInCount }} / {{ todayCheckInSummary.totalCount }}</div>
           </div>
           <div class="kpi-icon-box">
-            <span class="material-symbols-rounded">group</span>
+            <span class="material-symbols-rounded">login</span>
           </div>
         </div>
         <div class="kpi-divider"></div>
         <div class="kpi-footer">
-          {{ dailyEmployees.length }} harian &bull; {{ weeklyEmployees.length }} mingguan
+          Admin, Karyawan &amp; Helper aktif ({{ activeEmployees.length }} wajib absen)
         </div>
       </div>
 
@@ -436,7 +558,7 @@
             type="button"
             class="btn btn-secondary btn-sm"
             :disabled="generatingWeek"
-            title="Buat entri default Masuk untuk karyawan baru yang belum tercatat minggu ini"
+            title="Buat entri default Pending untuk karyawan baru yang belum tercatat minggu ini"
             @click="$emit('generate-week')"
           >
             <span v-if="generatingWeek" class="spinner spinner-sm"></span>
@@ -472,6 +594,7 @@
 
           <select v-model="statusFilter" class="filter-select" aria-label="Filter status">
             <option value="all">Semua Status</option>
+            <option value="pending">Ada Pending</option>
             <option value="masuk">Hanya Masuk</option>
             <option value="tidak_masuk">Ada Tidak Masuk</option>
             <option value="izin">Ada Izin</option>
@@ -496,7 +619,7 @@
         <p>
           {{
             isCurrentWeekSelected
-              ? 'Buat data absensi mingguan untuk seluruh Karyawan dan Admin aktif (default Masuk). Data baru akan otomatis siap dicatat untuk minggu ini.'
+              ? 'Buat data absensi mingguan untuk seluruh Karyawan dan Admin aktif (default Pending, berubah menjadi Masuk setelah Check-In).'
               : 'Minggu ini belum pernah dibuatkan data absensi, sehingga tidak ada catatan absensi maupun gaji pokok pada periode ini.'
           }}
         </p>
@@ -584,16 +707,31 @@
                       class="absensi-cell-btn"
                       :class="'is-' + (getEmpDayStatus(emp, day.ymd) || 'belum')"
                       :disabled="busyKey === (emp.uid + '_harian_' + day.ymd)"
-                      :title="'Ubah status ' + emp.nama + ' (' + day.ymd + ')'"
+                      :title="'Ubah status ' + emp.nama + ' (' + day.ymd + ')' + (getEmpDayCheckInTime(emp, day.ymd) ? ' — Masuk ' + getEmpDayCheckInTime(emp, day.ymd) : '')"
                       @click="openSuperCellModal(emp, 'harian', day.ymd, day.dayName + ', ' + day.shortLabel)"
                     >
                       <span class="material-symbols-rounded" style="font-size: 14px;">
                         {{ statusMeta(getEmpDayStatus(emp, day.ymd)).icon }}
                       </span>
-                      <span>{{ statusMeta(getEmpDayStatus(emp, day.ymd)).shortLabel }}</span>
+                      <span class="absensi-cell-text">
+                        <span>{{ statusMeta(getEmpDayStatus(emp, day.ymd)).shortLabel }}</span>
+                        <span v-if="getEmpDayCheckInTime(emp, day.ymd)" class="absensi-checkin-time">
+                          {{ getEmpDayCheckInTime(emp, day.ymd) }}
+                        </span>
+                      </span>
                     </button>
                     <button
-                      v-if="getEmpDayStatus(emp, day.ymd) === 'masuk'"
+                      v-if="getEmpDayStatus(emp, day.ymd) === 'pending'"
+                      type="button"
+                      class="absensi-instant-ok"
+                      :disabled="busyKey === (emp.uid + '_harian_' + day.ymd)"
+                      title="Set instan ke Masuk"
+                      @click="quickSetStatus(emp, 'harian', day.ymd, 'masuk', '')"
+                    >
+                      <span class="material-symbols-rounded" style="font-size: 14px;">check</span>
+                    </button>
+                    <button
+                      v-if="getEmpDayStatus(emp, day.ymd) === 'masuk' || getEmpDayStatus(emp, day.ymd) === 'pending'"
                       type="button"
                       class="absensi-instant-x"
                       :disabled="busyKey === (emp.uid + '_harian_' + day.ymd)"
@@ -621,7 +759,12 @@
                     <span class="material-symbols-rounded" style="font-size: 14px;">
                       {{ statusMeta(getEmpDayStatus(emp, day.ymd)).icon }}
                     </span>
-                    <span>{{ statusMeta(getEmpDayStatus(emp, day.ymd)).shortLabel }}</span>
+                    <span class="absensi-cell-text">
+                      <span>{{ statusMeta(getEmpDayStatus(emp, day.ymd)).shortLabel }}</span>
+                      <span v-if="getEmpDayCheckInTime(emp, day.ymd)" class="absensi-checkin-time">
+                        {{ getEmpDayCheckInTime(emp, day.ymd) }}
+                      </span>
+                    </span>
                   </span>
                 </td>
               </tr>
@@ -691,6 +834,15 @@
                     <button
                       type="button"
                       class="btn btn-sm"
+                      :class="getEmpWeekStatus(emp.uid, filterWeek) === 'pending' ? 'btn-primary' : 'btn-secondary'"
+                      :disabled="busyKey === (emp.uid + '_mingguan_' + filterWeek)"
+                      @click="quickSetStatus(emp, 'mingguan', filterWeek, 'pending', '')"
+                    >
+                      Pending
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-sm"
                       :class="getEmpWeekStatus(emp.uid, filterWeek) === 'masuk' ? 'btn-success' : 'btn-secondary'"
                       :disabled="busyKey === (emp.uid + '_mingguan_' + filterWeek)"
                       @click="quickSetStatus(emp, 'mingguan', filterWeek, 'masuk', '')"
@@ -723,6 +875,105 @@
         </div>
       </div>
     </template>
+
+    <!-- Section Baru: Log Check-In Masuk Kerja (Admin, Karyawan & Helper) -->
+    <div class="card" style="margin-bottom: 16px;">
+      <div class="panel-toolbar">
+        <div class="panel-heading">
+          <h2>Log Check-In Masuk Kerja</h2>
+          <p>
+            Rekaman waktu masuk kerja seluruh akun non-superadmin (Admin, Karyawan &amp; Helper).
+          </p>
+        </div>
+
+        <div class="panel-actions">
+          <div class="action-group">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="checkInLogScope === 'today' ? 'btn-primary' : 'btn-secondary'"
+              @click="checkInLogScope = 'today'"
+            >
+              Hari Ini ({{ todayCheckInSummary.checkedInCount }}/{{ todayCheckInSummary.totalCount }})
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="checkInLogScope === 'week' ? 'btn-primary' : 'btn-secondary'"
+              @click="checkInLogScope = 'week'"
+            >
+              Minggu Terpilih ({{ filteredCheckInLogs.length }})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="checkInLogScope === 'today' && notCheckedInTodayList.length" class="checkin-pending-strip">
+        <div class="checkin-pending-title">
+          <span class="material-symbols-rounded" style="font-size: 16px;">schedule</span>
+          <span>Belum Check-In Hari Ini ({{ notCheckedInTodayList.length }}):</span>
+        </div>
+        <div class="checkin-pending-chips">
+          <span
+            v-for="u in notCheckedInTodayList"
+            :key="u.uid"
+            class="checkin-pending-chip"
+          >
+            <span>{{ u.nama }}</span>
+            <span class="role-badge" :class="u.role" style="font-size: 10px; padding: 1px 6px;">
+              {{ roleLabelOf(u.role) }}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div v-if="!filteredCheckInLogs.length" class="empty-state" style="padding: 28px 16px;">
+        <div class="empty-state-icon">
+          <span class="material-symbols-rounded">alarm</span>
+        </div>
+        <h3>
+          {{ checkInLogScope === 'today' ? 'Belum ada staf yang Check-In hari ini' : 'Belum ada catatan Check-In pada minggu ini' }}
+        </h3>
+        <p>Staf Admin, Karyawan, dan Helper dapat menekan tombol Check-In di navbar atau halaman masing-masing.</p>
+      </div>
+
+      <div v-else class="table-container">
+        <table class="data-table responsive-table">
+          <thead>
+            <tr>
+              <th class="col-no">No</th>
+              <th>Nama Staf</th>
+              <th>Role</th>
+              <th>Tanggal</th>
+              <th>Waktu Masuk</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(rec, idx) in filteredCheckInLogs" :key="rec.id">
+              <td class="col-no" data-label="No">{{ idx + 1 }}</td>
+              <td data-label="Nama Staf"><strong>{{ rec.nama }}</strong></td>
+              <td data-label="Role">
+                <span class="role-badge" :class="rec.displayRole">{{ roleLabelOf(rec.displayRole) }}</span>
+              </td>
+              <td data-label="Tanggal" style="white-space: nowrap;">{{ rec.tanggal }}</td>
+              <td data-label="Waktu Masuk">
+                <span class="absensi-checkin-time-chip">
+                  <span class="material-symbols-rounded" style="font-size: 14px;">schedule</span>
+                  <span>{{ formatRecCheckInTime(rec, true) }}</span>
+                </span>
+              </td>
+              <td data-label="Status">
+                <span class="absensi-status-pill" :class="'is-' + rec.status">
+                  <span class="material-symbols-rounded" style="font-size: 14px;">{{ statusMeta(rec.status).icon }}</span>
+                  <span>{{ statusMeta(rec.status).label }}</span>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     <!-- Section 3: Riwayat Catatan Tidak Masuk, Izin & Koreksi Manual -->
     <div class="card">
@@ -874,10 +1125,18 @@
               <button
                 type="button"
                 class="btn btn-sm"
+                :class="actionModal.status === 'pending' ? 'btn-primary' : 'btn-secondary'"
+                @click="actionModal.status = 'pending'"
+              >
+                Pending (Default)
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm"
                 :class="actionModal.status === 'masuk' ? 'btn-success' : 'btn-secondary'"
                 @click="actionModal.status = 'masuk'"
               >
-                Masuk (Default)
+                Masuk
               </button>
               <button
                 type="button"
@@ -972,13 +1231,15 @@ export default {
         return { uid: '', nama: '', role: 'karyawan' };
       }
     },
+    todayCheckIn: { type: Object, default: null },
+    checkingIn: { type: Boolean, default: false },
     loading: { type: Boolean, default: false },
     defaultPageSize: {
       type: [Number, String],
       default: 10
     }
   },
-  emits: ['notify', 'generate-week'],
+  emits: ['notify', 'generate-week', 'check-in'],
   data: function () {
     var now = new Date();
     return {
@@ -986,6 +1247,9 @@ export default {
       searchQuery: '',
       schemeFilter: 'all',
       statusFilter: 'all',
+      checkInLogScope: 'today',
+      liveNow: now,
+      liveClockTimer: null,
       historyPage: 1,
       historyPageSize: this.defaultPageSize,
       busyKey: '',
@@ -1024,7 +1288,46 @@ export default {
       this.historyPage = 1;
     }
   },
+  mounted: function () {
+    var self = this;
+    this.liveClockTimer = setInterval(function () {
+      self.liveNow = new Date();
+    }, 1000);
+  },
+  beforeUnmount: function () {
+    if (this.liveClockTimer) {
+      clearInterval(this.liveClockTimer);
+      this.liveClockTimer = null;
+    }
+  },
   computed: {
+    hasCheckedInToday: function () {
+      var rec = this.todayCheckIn;
+      if (rec && (rec.checkedIn || rec.checkInAt || rec.checkInTime)) return true;
+      var todayYmd = ZcpAttendanceService.toYmd(new Date());
+      var mapRec = this.attendanceMap[ZcpAttendanceService.makeAttendanceDocId(this.currentUid, 'harian', todayYmd)];
+      return Boolean(mapRec && (mapRec.checkedIn || mapRec.checkInAt || mapRec.checkInTime));
+    },
+    todayCheckInTimeLabel: function () {
+      var rec = this.todayCheckIn;
+      if (!rec || (!rec.checkedIn && !rec.checkInAt && !rec.checkInTime)) {
+        var todayYmd = ZcpAttendanceService.toYmd(new Date());
+        rec = this.attendanceMap[ZcpAttendanceService.makeAttendanceDocId(this.currentUid, 'harian', todayYmd)] || null;
+      }
+      return rec ? ZcpAttendanceService.formatCheckInTime(rec, false) || '-' : '-';
+    },
+    liveClockText: function () {
+      return ZcpAttendanceService.formatTimeHHmm(this.liveNow, true);
+    },
+    todayDateLabel: function () {
+      var d = this.liveNow instanceof Date ? this.liveNow : new Date();
+      return d.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+    },
     isSuperadmin: function () {
       return Boolean(this.user && this.user.role === 'superadmin');
     },
@@ -1099,16 +1402,36 @@ export default {
       var map = this.attendanceMap;
       return this.weekDays.map(function (d) {
         var rec = ZcpAttendanceService.getDayAttendanceRecord(uid, d.ymd, uObj, map);
+        var dayRec = map[ZcpAttendanceService.makeAttendanceDocId(uid, 'harian', d.ymd)] || null;
         var status = ZcpAttendanceService.getDayAttendanceStatus(uid, d.ymd, uObj, map);
+        var checkInSrc = dayRec && (dayRec.checkedIn || dayRec.checkInAt || dayRec.checkInTime) ? dayRec : rec;
         return {
           ymd: d.ymd,
           dayName: DAY_NAMES_ID[d.date.getDay()],
           formattedDate: ZcpAttendanceService.formatShortDate(d.date),
           isToday: d.isToday,
           status: status,
+          checkInTime: checkInSrc ? ZcpAttendanceService.formatCheckInTime(checkInSrc, false) : '',
           record: rec
         };
       });
+    },
+    selfWeeklyCheckInLogs: function () {
+      var uid = this.currentUid;
+      var curWk = this.currentWeekKey;
+      return (this.absensiList || [])
+        .filter(function (rec) {
+          return (
+            rec &&
+            rec.uid === uid &&
+            rec.mode === 'harian' &&
+            rec.weekKey === curWk &&
+            (rec.checkedIn || rec.checkInAt || rec.checkInTime)
+          );
+        })
+        .sort(function (a, b) {
+          return String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+        });
     },
     selfDailyHasAnyRecord: function () {
       return this.selfDailyRows.some(function (r) {
@@ -1145,20 +1468,80 @@ export default {
             weekKey: wkKey,
             label: label,
             isCurrentWeek: wkKey === curWk,
-            status: (rec && rec.status) || 'masuk',
+            status: (rec && rec.status) || 'pending',
             record: rec
           };
         });
     },
     selfStats: function () {
       var rows = this.isWeeklyUser ? this.selfWeeklyRows : this.selfDailyRows;
-      var res = { masuk: 0, izin: 0, tidakMasuk: 0 };
+      var res = { masuk: 0, pending: 0, izin: 0, tidakMasuk: 0 };
       rows.forEach(function (r) {
         if (r.status === 'izin') res.izin++;
         else if (r.status === 'tidak_masuk') res.tidakMasuk++;
         else if (r.status === 'masuk') res.masuk++;
+        else if (r.status === 'pending') res.pending++;
       });
       return res;
+    },
+    allNonSuperStaff: function () {
+      var list = (this.usersList && this.usersList.length ? this.usersList : this.staffList) || [];
+      return list
+        .filter(function (u) {
+          return u && u.uid && u.active !== false && u.role !== 'superadmin';
+        })
+        .sort(function (a, b) {
+          return (a.nama || '').localeCompare(b.nama || '');
+        });
+    },
+    filteredCheckInLogs: function () {
+      var todayYmd = ZcpAttendanceService.toYmd(new Date());
+      var targetWk = this.filterWeek;
+      var scope = this.checkInLogScope;
+      var uMap = this.usersByUidMap;
+      return (this.absensiList || [])
+        .filter(function (rec) {
+          if (!rec || rec.mode !== 'harian') return false;
+          if (!(rec.checkedIn || rec.checkInAt || rec.checkInTime)) return false;
+          if (scope === 'today') return rec.tanggal === todayYmd;
+          return rec.weekKey === targetWk;
+        })
+        .map(function (rec) {
+          var u = uMap[rec.uid] || {};
+          return Object.assign({}, rec, {
+            nama: u.nama || rec.nama || 'Karyawan',
+            displayRole: rec.role || u.role || 'karyawan'
+          });
+        })
+        .sort(function (a, b) {
+          var dateCmp = String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+          if (dateCmp !== 0) return dateCmp;
+          return String(ZcpAttendanceService.formatCheckInTime(a, true)).localeCompare(
+            String(ZcpAttendanceService.formatCheckInTime(b, true))
+          );
+        });
+    },
+    notCheckedInTodayList: function () {
+      var todayYmd = ZcpAttendanceService.toYmd(new Date());
+      var checkedMap = {};
+      (this.absensiList || []).forEach(function (rec) {
+        if (
+          rec &&
+          rec.mode === 'harian' &&
+          rec.tanggal === todayYmd &&
+          (rec.checkedIn || rec.checkInAt || rec.checkInTime)
+        ) {
+          checkedMap[rec.uid] = true;
+        }
+      });
+      return this.allNonSuperStaff.filter(function (u) {
+        return !checkedMap[u.uid];
+      });
+    },
+    todayCheckInSummary: function () {
+      var totalCount = this.allNonSuperStaff.length;
+      var checkedInCount = Math.max(0, totalCount - this.notCheckedInTodayList.length);
+      return { totalCount: totalCount, checkedInCount: checkedInCount };
     },
     activeEmployees: function () {
       var list = (this.usersList && this.usersList.length ? this.usersList : this.staffList) || [];
@@ -1235,8 +1618,8 @@ export default {
       return (this.absensiList || [])
         .filter(function (rec) {
           if (!rec) return false;
-          // Jangan penuhi riwayat dengan entri default system 'masuk' hasil generate mingguan
-          return rec.status !== 'masuk' || rec.recordedByRole !== 'system';
+          // Jangan penuhi riwayat dengan entri default system hasil generate mingguan
+          return (rec.status !== 'pending' && rec.status !== 'masuk') || rec.recordedByRole !== 'system';
         })
         .sort(function (a, b) {
           return String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
@@ -1290,7 +1673,25 @@ export default {
       if (status === 'masuk') {
         return { label: 'Masuk', shortLabel: 'Masuk', icon: 'check_circle' };
       }
+      if (status === 'pending') {
+        return { label: 'Pending', shortLabel: 'Pending', icon: 'schedule' };
+      }
       return { label: 'Belum Diatur', shortLabel: 'Belum', icon: 'remove' };
+    },
+    roleLabelOf: function (role) {
+      if (role === 'admin') return 'Admin';
+      if (role === 'helper') return 'Helper';
+      if (role === 'superadmin') return 'Superadmin';
+      return 'Karyawan';
+    },
+    formatRecCheckInTime: function (rec, withSeconds) {
+      return ZcpAttendanceService.formatCheckInTime(rec, Boolean(withSeconds)) || '-';
+    },
+    getEmpDayCheckInTime: function (emp, ymd) {
+      if (!emp || !emp.uid || !ymd) return '';
+      var rec = this.attendanceMap[ZcpAttendanceService.makeAttendanceDocId(emp.uid, 'harian', ymd)] || null;
+      if (!rec || !(rec.checkedIn || rec.checkInAt || rec.checkInTime)) return '';
+      return ZcpAttendanceService.formatCheckInTime(rec, false);
     },
     getEmpDayStatus: function (emp, ymd) {
       return ZcpAttendanceService.getDayAttendanceStatus(emp.uid, ymd, emp, this.attendanceMap);
@@ -1333,7 +1734,7 @@ export default {
         mode: mode,
         periodKey: periodKey,
         periodLabel: periodLabel,
-        status: (rec && rec.status) || 'masuk',
+        status: (rec && rec.status) || 'pending',
         alasan: (rec && rec.alasan) || '',
         saving: false,
         error: ''
