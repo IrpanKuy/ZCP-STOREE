@@ -20,6 +20,29 @@
   </div>
 
   <div class="navbar-actions">
+    <template v-if="canCheckInRole">
+      <div
+        v-if="hasCheckedInToday"
+        class="navbar-checkin-pill"
+        :title="'Sudah Check-In hari ini pukul ' + todayCheckInFullTime"
+      >
+        <span class="material-symbols-rounded" style="font-size: 16px;">check_circle</span>
+        <span>Masuk {{ todayCheckInTimeLabel }}</span>
+      </div>
+      <button
+        v-else
+        type="button"
+        class="btn btn-sm navbar-checkin-btn"
+        :disabled="checkingIn"
+        title="Catat waktu masuk kerja hari ini"
+        @click="$emit('check-in')"
+      >
+        <span v-if="checkingIn" class="spinner spinner-sm"></span>
+        <span v-else class="material-symbols-rounded" style="font-size: 17px;">login</span>
+        <span>{{ checkingIn ? 'Mencatat...' : 'Check-In' }}</span>
+      </button>
+    </template>
+
     <button
       v-if="showAiProgress"
       type="button"
@@ -96,6 +119,7 @@
 </template>
 
 <script>
+import { ZcpAttendanceService } from '../services/attendanceService.js';
 
 export default {
   name: 'AppNavbar',
@@ -107,10 +131,31 @@ export default {
     userName: { type: String, default: '' },
     userRole: { type: String, default: 'superadmin' },
     currentPage: { type: String, default: '' },
-    sablonAiQueue: { type: Object, default: null }
+    sablonAiQueue: { type: Object, default: null },
+    todayCheckIn: { type: Object, default: null },
+    checkingIn: { type: Boolean, default: false }
   },
-  emits: ['toggle-sidebar', 'toggle-theme', 'logout', 'open-sablon-form', 'dismiss-ai-queue'],
+  emits: ['toggle-sidebar', 'toggle-theme', 'logout', 'check-in', 'open-sablon-form', 'dismiss-ai-queue'],
   computed: {
+    canCheckInRole: function () {
+      return Boolean(this.userRole && this.userRole !== 'superadmin');
+    },
+    hasCheckedInToday: function () {
+      return Boolean(
+        this.todayCheckIn &&
+          (this.todayCheckIn.checkedIn ||
+            this.todayCheckIn.checkInAt ||
+            this.todayCheckIn.checkInTime)
+      );
+    },
+    todayCheckInTimeLabel: function () {
+      if (!this.hasCheckedInToday) return '';
+      return ZcpAttendanceService.formatCheckInTime(this.todayCheckIn, false) || '-';
+    },
+    todayCheckInFullTime: function () {
+      if (!this.hasCheckedInToday) return '';
+      return ZcpAttendanceService.formatCheckInTime(this.todayCheckIn, true) || '-';
+    },
     roleLabel: function () {
       if (this.userRole === 'superadmin') return 'Superadmin';
       if (this.userRole === 'admin') return 'Admin';

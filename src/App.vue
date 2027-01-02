@@ -49,9 +49,12 @@
       :user-role="user.role"
       :current-page="currentPage"
       :sablon-ai-queue="sablonAiQueue"
+      :today-check-in="todayCheckInRecord"
+      :checking-in="checkingIn"
       @toggle-sidebar="sidebarOpen = !sidebarOpen"
       @toggle-theme="toggleTheme"
       @logout="requestLogout"
+      @check-in="handleSelfCheckIn"
       @open-sablon-form="openSablonFormFromNavbar"
       @dismiss-ai-queue="dismissSablonAiQueue"
     ></app-navbar>
@@ -69,7 +72,7 @@
               Data Absensi Minggu Ini Belum Dibuat ({{ currentWeekLabel }})
             </div>
             <div class="form-hint" style="margin-top: 2px;">
-              Buat data absensi mingguan (default Masuk) untuk seluruh Karyawan &amp; Admin aktif agar absensi dan gaji pokok minggu ini mulai berjalan.
+              Buat data absensi mingguan (default Pending, berubah menjadi Masuk setelah Check-In) untuk seluruh Karyawan &amp; Admin aktif.
             </div>
           </div>
         </div>
@@ -100,11 +103,14 @@
         :user="user"
         :tugas-helper-list="tugasHelperList"
         :helper-task-logs="helperTaskLogs"
+        :today-check-in="todayCheckInRecord"
+        :checking-in="checkingIn"
         :loading="loadingHelperTasks"
         :loading-tugas="loadingTugasHelper"
         :default-page-size="defaultPageSize"
         @notify="addToast"
         @request-confirm="openConfirm"
+        @check-in="handleSelfCheckIn"
       ></helper-portal-view>
 
       <dashboard-view
@@ -264,10 +270,13 @@
         :users-list="usersList"
         :staff-list="staffList"
         :user="user"
+        :today-check-in="todayCheckInRecord"
+        :checking-in="checkingIn"
         :loading="loadingAbsensi"
         :default-page-size="defaultPageSize"
         @notify="addToast"
         @generate-week="generateCurrentWeekAbsensi"
+        @check-in="handleSelfCheckIn"
       ></absensi-view>
 
       <master-data-view
@@ -684,6 +693,9 @@ export default {
       currentWeekAbsensiGenerated: null,
       generatingWeeklyAbsensi: false,
       dismissedAbsensiBanner: false,
+      todayCheckInRecord: null,
+      checkingIn: false,
+      unsubTodayCheckIn: null,
       jamKerjaList: [],
       helperTaskLogs: [],
       kulakanLogsList: [],
@@ -1463,6 +1475,12 @@ export default {
         this.unsubSettings();
         this.unsubSettings = null;
       }
+      if (typeof this.unsubTodayCheckIn === 'function') {
+        this.unsubTodayCheckIn();
+        this.unsubTodayCheckIn = null;
+      }
+      this.todayCheckInRecord = null;
+      this.checkingIn = false;
       var self = this;
 
       if (
@@ -1553,6 +1571,49 @@ export default {
           },
           function () {}
         );
+      } else {
+        this.subscribeMyTodayCheckIn();
+      }
+    },
+    subscribeMyTodayCheckIn: function () {
+      if (typeof this.unsubTodayCheckIn === 'function') {
+        this.unsubTodayCheckIn();
+        this.unsubTodayCheckIn = null;
+      }
+      if (!this.user || !this.user.uid || this.user.role === 'superadmin' || !ZcpAttendanceService) {
+        this.todayCheckInRecord = null;
+        return;
+      }
+      var self = this;
+      this.unsubTodayCheckIn = ZcpAttendanceService.subscribeTodayCheckIn(
+        this.user.uid,
+        function (rec) {
+          self.todayCheckInRecord = rec;
+        },
+        function () {}
+      );
+    },
+    handleSelfCheckIn: async function () {
+      if (this.checkingIn || !this.user || this.user.role === 'superadmin' || !ZcpAttendanceService) {
+        return;
+      }
+      this.checkingIn = true;
+      try {
+        var res = await ZcpAttendanceService.checkInToday(this.user);
+        this.addToast({
+          type: 'success',
+          message:
+            'Check-In berhasil! Waktu masuk kerja tercatat pukul ' +
+            (res && res.checkInTime ? res.checkInTime : '-') +
+            '.'
+        });
+      } catch (err) {
+        this.addToast({
+          type: 'error',
+          message: (err && err.message) || 'Gagal melakukan Check-In.'
+        });
+      } finally {
+        this.checkingIn = false;
       }
     },
     onShopeeConfigUpdated: function (cfg) {
@@ -3077,6 +3138,12 @@ export default {
         this.unsubSettings();
         this.unsubSettings = null;
       }
+      if (typeof this.unsubTodayCheckIn === 'function') {
+        this.unsubTodayCheckIn();
+        this.unsubTodayCheckIn = null;
+      }
+      this.todayCheckInRecord = null;
+      this.checkingIn = false;
       this.cleanupPageDataSubscriptions();
       this.produkList = [];
       this.produkPageList = [];

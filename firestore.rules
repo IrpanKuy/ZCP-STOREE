@@ -315,22 +315,40 @@ service cloud.firestore {
         && request.resource.data.bayaran >= 0;
     }
 
-    // Koleksi Absensi (default = Masuk saat sudah di-generate; hanya minggu berjalan yang bisa diubah)
+    // Koleksi Absensi (default = Pending; non-superadmin boleh Check-In untuk dirinya sendiri dengan timestamp server, atau catat izin/tidak_masuk)
     match /absensi/{absensiId} {
       allow read: if isActiveUser();
       allow create: if isSuperAdmin()
         || (
           isActiveUser()
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.status in ['izin', 'tidak_masuk']
+          && (
+            request.resource.data.status in ['izin', 'tidak_masuk']
+            || (
+              request.resource.data.status == 'masuk'
+              && request.resource.data.checkedIn == true
+              && request.resource.data.checkInAt == request.time
+            )
+          )
         );
       allow update: if isSuperAdmin()
         || (
           isActiveUser()
           && resource.data.uid == request.auth.uid
           && request.resource.data.uid == request.auth.uid
-          && (resource.data.status == 'masuk' || resource.data.recordedByRole != 'superadmin')
-          && request.resource.data.status in ['izin', 'tidak_masuk']
+          && (
+            (
+              (resource.data.status in ['masuk', 'pending'] || resource.data.recordedByRole != 'superadmin')
+              && request.resource.data.status in ['izin', 'tidak_masuk']
+            )
+            || (
+              resource.data.status in ['pending', 'masuk']
+              && resource.data.get('checkedIn', false) != true
+              && request.resource.data.status == 'masuk'
+              && request.resource.data.checkedIn == true
+              && request.resource.data.checkInAt == request.time
+            )
+          )
         );
       allow delete: if isSuperAdmin();
     }

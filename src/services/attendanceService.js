@@ -262,6 +262,22 @@ function extractJsDate(ts) {
   return !isNaN(d.getTime()) ? d : null;
 }
 
+function formatTimeHHmm(date, withSeconds) {
+  var d = date instanceof Date ? date : extractJsDate(date);
+  if (!d) return '';
+  var base = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  return withSeconds ? base + ':' + pad2(d.getSeconds()) : base;
+}
+
+function formatCheckInTime(rec, withSeconds) {
+  if (!rec || typeof rec !== 'object') return '';
+  var dt = extractJsDate(rec.checkInAt);
+  if (dt) {
+    return formatTimeHHmm(dt, Boolean(withSeconds));
+  }
+  return String(rec.checkInTime || '').trim();
+}
+
 function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap) {
   var mode = userObj && userObj.tipeGajiPokok === 'mingguan' ? 'mingguan' : 'harian';
   var nominal = Math.max(0, Math.round(Number(userObj && userObj.gajiPokok) || 0));
@@ -297,6 +313,7 @@ function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap)
       nominal: nominal,
       totalUnits: 0,
       presentUnits: 0,
+      pendingUnits: 0,
       absentUnits: 0,
       izinUnits: 0,
       tidakMasukUnits: 0,
@@ -305,6 +322,7 @@ function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap)
   }
 
   var presentUnits = 0;
+  var pendingUnits = 0;
   var absentUnits = 0;
   var izinUnits = 0;
   var tidakMasukUnits = 0;
@@ -322,8 +340,10 @@ function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap)
       } else if (wst === 'izin') {
         absentUnits++;
         izinUnits++;
-      } else {
+      } else if (wst === 'masuk') {
         presentUnits++;
+      } else {
+        pendingUnits++;
       }
     }
   } else {
@@ -338,8 +358,10 @@ function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap)
       } else if (dst === 'izin') {
         absentUnits++;
         izinUnits++;
-      } else {
+      } else if (dst === 'masuk') {
         presentUnits++;
+      } else {
+        pendingUnits++;
       }
     }
   }
@@ -349,6 +371,7 @@ function computeBaseSalaryForRange(userObj, rangeStart, rangeEnd, attendanceMap)
     nominal: nominal,
     totalUnits: totalUnits,
     presentUnits: presentUnits,
+    pendingUnits: pendingUnits,
     absentUnits: absentUnits,
     izinUnits: izinUnits,
     tidakMasukUnits: tidakMasukUnits,
@@ -362,12 +385,16 @@ function mapAbsensiDoc(doc) {
     id: doc.id,
     uid: data.uid || '',
     nama: data.nama || '',
+    role: data.role || '',
     mode: data.mode === 'mingguan' ? 'mingguan' : 'harian',
     periodKey: data.periodKey || data.tanggal || '',
     tanggal: data.tanggal || '',
     weekKey: data.weekKey || '',
-    status: data.status || 'masuk',
+    status: data.status || 'pending',
     alasan: data.alasan || '',
+    checkedIn: Boolean(data.checkedIn || data.checkInAt || data.checkInTime),
+    checkInAt: data.checkInAt || null,
+    checkInTime: data.checkInTime || '',
     recordedByUid: data.recordedByUid || '',
     recordedByName: data.recordedByName || '',
     recordedByRole: data.recordedByRole || '',
@@ -381,6 +408,8 @@ export const ZcpAttendanceService = {
   parseYmdLocal: parseYmdLocal,
   shiftYmd: shiftYmd,
   formatShortDate: formatShortDate,
+  formatTimeHHmm: formatTimeHHmm,
+  formatCheckInTime: formatCheckInTime,
   toIsoWeekString: toIsoWeekString,
   getIsoWeekRange: getIsoWeekRange,
   shiftIsoWeek: shiftIsoWeek,
@@ -439,7 +468,7 @@ export const ZcpAttendanceService = {
 
     if (!uid) throw new Error('UID karyawan tidak valid.');
     if (!periodKey) throw new Error('Periode absensi tidak valid.');
-    if (['masuk', 'tidak_masuk', 'izin'].indexOf(status) === -1) {
+    if (['pending', 'masuk', 'tidak_masuk', 'izin'].indexOf(status) === -1) {
       throw new Error('Status absensi tidak valid.');
     }
 
@@ -447,8 +476,8 @@ export const ZcpAttendanceService = {
       if (!actor.uid || actor.uid !== uid) {
         throw new Error('Anda hanya dapat mencatat absensi untuk akun Anda sendiri.');
       }
-      if (status === 'masuk') {
-        throw new Error('Hanya Superadmin yang dapat mengubah status menjadi Masuk.');
+      if (status === 'masuk' || status === 'pending') {
+        throw new Error('Gunakan tombol Check-In untuk mencatat masuk kerja, atau hubungi Superadmin.');
       }
     }
 
@@ -504,7 +533,13 @@ export const ZcpAttendanceService = {
 
     if (ZcpActivityLogService) {
       var statusLabel =
-        status === 'izin' ? 'Izin' : status === 'tidak_masuk' ? 'Tidak Masuk' : 'Masuk';
+        status === 'izin'
+          ? 'Izin'
+          : status === 'tidak_masuk'
+            ? 'Tidak Masuk'
+            : status === 'pending'
+              ? 'Pending'
+              : 'Masuk';
       await ZcpActivityLogService.logActivity({
         action: 'UPDATE',
         module: 'Absensi',
@@ -520,6 +555,152 @@ export const ZcpAttendanceService = {
     }
 
     return docId;
+  },
+
+  subscribeTodayCheckIn: function (uid, onData, onError) {
+    var db = getDbOrThrow();
+    var cleanUid = String(uid || '').trim();
+    if (!cleanUid) {
+      onData(null);
+      return function () {};
+    }
+    var todayYmd = toYmd(new Date());
+    var docId = makeAttendanceDocId(cleanUid, 'harian', todayYmd);
+    return db
+      .collection(ABSENSI_COLLECTION)
+      .doc(docId)
+      .onSnapshot(
+        function (doc) {
+          onData(doc && doc.exists ? mapAbsensiDoc(doc) : null);
+        },
+        function (error) {
+          if (typeof onError === 'function') {
+            onError(error);
+          }
+        }
+      );
+  },
+
+  checkInToday: async function (userProfile) {
+    var db = getDbOrThrow();
+    var actor = getActor();
+    var uid = String((userProfile && userProfile.uid) || actor.uid || '').trim();
+    var role = String((userProfile && userProfile.role) || actor.role || 'karyawan').trim();
+    var nama = String(
+      (userProfile && (userProfile.nama || userProfile.email)) ||
+        actor.nama ||
+        actor.email ||
+        'Karyawan'
+    ).trim();
+
+    if (!uid) {
+      throw new Error('Akun pengguna tidak valid.');
+    }
+    if (role === 'superadmin') {
+      throw new Error('Fitur Check-In hanya untuk Admin, Karyawan, dan Helper.');
+    }
+
+    var now = new Date();
+    var todayYmd = toYmd(now);
+    var weekKey = toIsoWeekString(now);
+    var localTimeStr = formatTimeHHmm(now, false);
+    var docId = makeAttendanceDocId(uid, 'harian', todayYmd);
+    var docRef = db.collection(ABSENSI_COLLECTION).doc(docId);
+    var existing = await docRef.get();
+
+    if (existing.exists) {
+      var exData = existing.data() || {};
+      if (exData.checkedIn === true || exData.checkInAt) {
+        var existingTime = formatCheckInTime(exData, false) || localTimeStr;
+        throw new Error('Anda sudah melakukan Check-In hari ini pukul ' + existingTime + '.');
+      }
+      if (exData.status === 'izin' || exData.status === 'tidak_masuk') {
+        throw new Error(
+          'Tidak dapat Check-In karena status hari ini sudah tercatat ' +
+            (exData.status === 'izin' ? 'Izin' : 'Tidak Masuk') +
+            '.'
+        );
+      }
+    }
+
+    var ts = ZcpFirebase.serverTimestamp();
+    var payload = {
+      uid: uid,
+      nama: nama,
+      role: role,
+      mode: 'harian',
+      periodKey: todayYmd,
+      tanggal: todayYmd,
+      weekKey: weekKey,
+      status: 'masuk',
+      alasan: '',
+      checkedIn: true,
+      checkInAt: ts,
+      checkInTime: localTimeStr,
+      recordedByUid: uid,
+      recordedByName: nama,
+      recordedByRole: role,
+      updatedAt: ts
+    };
+    if (!existing.exists) {
+      payload.createdAt = ts;
+    }
+    await docRef.set(payload, { merge: true });
+
+    // Sinkronkan juga ke entri mingguan jika karyawan memakai skema gaji pokok mingguan
+    if (userProfile && userProfile.tipeGajiPokok === 'mingguan') {
+      try {
+        var wkDocId = makeAttendanceDocId(uid, 'mingguan', weekKey);
+        var wkRef = db.collection(ABSENSI_COLLECTION).doc(wkDocId);
+        var wkSnap = await wkRef.get();
+        var wkData = wkSnap.exists ? wkSnap.data() || {} : null;
+        if (
+          !wkSnap.exists ||
+          (wkData && wkData.status === 'pending' && wkData.checkedIn !== true)
+        ) {
+          var wkRange = getIsoWeekRange(weekKey);
+          var wkPayload = {
+            uid: uid,
+            nama: nama,
+            role: role,
+            mode: 'mingguan',
+            periodKey: weekKey,
+            tanggal: wkRange ? toYmd(wkRange.start) : todayYmd,
+            weekKey: weekKey,
+            status: 'masuk',
+            alasan: '',
+            checkedIn: true,
+            checkInAt: ts,
+            checkInTime: localTimeStr,
+            recordedByUid: uid,
+            recordedByName: nama,
+            recordedByRole: role,
+            updatedAt: ts
+          };
+          if (!wkSnap.exists) {
+            wkPayload.createdAt = ts;
+          }
+          await wkRef.set(wkPayload, { merge: true });
+        }
+      } catch (wkErr) {
+        // Check-in harian sudah tersimpan; abaikan kendala sinkron mingguan
+      }
+    }
+
+    if (ZcpActivityLogService) {
+      await ZcpActivityLogService.logActivity({
+        action: 'CREATE',
+        module: 'Absensi',
+        targetName: nama,
+        details: 'Check-In masuk kerja (' + todayYmd + ' pukul ' + localTimeStr + ')'
+      });
+    }
+
+    return {
+      docId: docId,
+      tanggal: todayYmd,
+      checkInTime: localTimeStr
+    };
   },
 
   fetchGeneratedWeek: async function (weekKey) {
@@ -613,12 +794,14 @@ export const ZcpAttendanceService = {
             data: {
               uid: emp.uid,
               nama: emp.nama || emp.email || 'Karyawan',
+              role: emp.role || 'karyawan',
               mode: 'mingguan',
               periodKey: targetWeek,
               tanggal: mondayYmd,
               weekKey: targetWeek,
-              status: 'masuk',
+              status: 'pending',
               alasan: '',
+              checkedIn: false,
               recordedByUid: actor.uid || '',
               recordedByName: 'Sistem (Generate Mingguan)',
               recordedByRole: 'system',
@@ -636,12 +819,14 @@ export const ZcpAttendanceService = {
               data: {
                 uid: emp.uid,
                 nama: emp.nama || emp.email || 'Karyawan',
+                role: emp.role || 'karyawan',
                 mode: 'harian',
                 periodKey: d.ymd,
                 tanggal: d.ymd,
                 weekKey: targetWeek,
-                status: 'masuk',
+                status: 'pending',
                 alasan: '',
+                checkedIn: false,
                 recordedByUid: actor.uid || '',
                 recordedByName: 'Sistem (Generate Mingguan)',
                 recordedByRole: 'system',
@@ -689,7 +874,7 @@ export const ZcpAttendanceService = {
         module: 'Absensi',
         targetName: 'Minggu ' + targetWeek,
         details:
-          'Generate absensi mingguan (' +
+          'Generate absensi mingguan (default Pending, ' +
           activeStaff.length +
           ' karyawan/admin, ' +
           createdCount +
